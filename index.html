@@ -2265,12 +2265,17 @@ function ArenaGameWidget() {
   const [speedDisplay, setSpeedDisplay] = useState(0);
   const [bhopCombo, setBhopCombo] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [pointerLocked, setPointerLocked] = useState(false);
+  const [mouseLookEnabled, setMouseLookEnabled] = useState(false);
   const [placeholderPreviewUrl, setPlaceholderPreviewUrl] = useState("");
   const [defaultItemPreviewUrl, setDefaultItemPreviewUrl] = useState("");
   const containerRef = useRef(null);
   const canvasRef = useRef(null);
   const screenRef = useRef("menu");
   const locationRef = useRef("arena");
+  const mouseLookEnabledRef = useRef(false);
+  const pointerLockWasActiveRef = useRef(false);
+  const mouseLookBaselinePendingRef = useRef(false);
   const doorOpenRef = useRef(false);
   const endingPhaseRef = useRef("none");
   const endingTimerRef = useRef(0);
@@ -2279,10 +2284,20 @@ function ArenaGameWidget() {
   const elevatorRightLeafRef = useRef(null);
   const arenaGroupRef = useRef(null);
   const pgtGroupRef = useRef(null);
+  const entranceGroupRef = useRef(null);
   const arenaObstaclesRef = useRef([]);
   const arenaRampsRef = useRef([]);
   const pgtObstaclesRef = useRef([]);
   const pgtRampsRef = useRef([]);
+  const entranceObstaclesRef = useRef([]);
+  const entranceElevatorRef = useRef({
+    phase: "open",
+    amount: 0,
+    leftDoor: null,
+    rightDoor: null,
+    leftCollision: null,
+    rightCollision: null
+  });
   const pgtPorchesRef = useRef([]);
   const pgtCrystalsRef = useRef([]);
   const gopniksRef = useRef({
@@ -2902,11 +2917,11 @@ function ArenaGameWidget() {
     setLocationId("arena");
     if (arenaGroupRef.current) arenaGroupRef.current.visible = true;
     if (pgtGroupRef.current) pgtGroupRef.current.visible = false;
+    if (entranceGroupRef.current) entranceGroupRef.current.visible = false;
     obstaclesRef.current = arenaObstaclesRef.current;
     rampsRef.current = arenaRampsRef.current;
     crystalsRef.current = arenaCrystalsRef.current;
     if (sceneRef.current) {
-      sceneRef.current.background = new THREE.Color(15660282);
       if (sceneRef.current.fog instanceof THREE.FogExp2) {
         sceneRef.current.fog.color.setHex(15660282);
       }
@@ -3066,7 +3081,61 @@ function ArenaGameWidget() {
     setGopnikDistance(Math.hypot(g.x - 0, g.z - 42));
     setHideTimerDisplay(0);
   }, []);
-  const enterPgtLocation = useCallback((devButtsOverride) => {
+  const enterApartmentEntrance = useCallback(() => {
+    if (!pgtUnlockedRef.current) {
+      pgtUnlockedRef.current = true;
+      setPgtUnlocked(true);
+    }
+    selectedStartLevelRef.current = "pgt";
+    setSelectedStartLevel("pgt");
+    persistSavedProgress({
+      pgtUnlocked: true,
+      pgtCompleted: pgtCompletedRef.current,
+      selectedLevel: "pgt"
+    });
+    locationRef.current = "entrance";
+    setLocationId("entrance");
+    if (arenaGroupRef.current) arenaGroupRef.current.visible = false;
+    if (pgtGroupRef.current) pgtGroupRef.current.visible = false;
+    if (entranceGroupRef.current) entranceGroupRef.current.visible = true;
+    obstaclesRef.current = entranceObstaclesRef.current;
+    rampsRef.current = [];
+    crystalsRef.current = [];
+    if (nextbotMeshRef.current) nextbotMeshRef.current.visible = false;
+    playerRef.current.x = 0;
+    playerRef.current.y = EYE_HEIGHT;
+    playerRef.current.z = 3;
+    playerRef.current.vx = 0;
+    playerRef.current.vz = 0;
+    playerRef.current.vy = 0;
+    playerRef.current.grounded = true;
+    playerRef.current.groundTime = 0;
+    playerRef.current.jumpQueued = false;
+    playerRef.current.hopCombo = 0;
+    playerRef.current.bonusSpeed = 0;
+    playerRef.current.yaw = 0;
+    playerRef.current.pitch = -0.04;
+    const elevator = entranceElevatorRef.current;
+    elevator.phase = "open";
+    elevator.amount = 0;
+    if (elevator.leftDoor) elevator.leftDoor.position.x = -1.65;
+    if (elevator.rightDoor) elevator.rightDoor.position.x = 1.65;
+    if (elevator.leftCollision) elevator.leftCollision.x = -1.65;
+    if (elevator.rightCollision) elevator.rightCollision.x = 1.65;
+    dragLookRef.current.active = false;
+    doorOpenRef.current = false;
+    setDoorOpen(false);
+    endingPhaseRef.current = "none";
+    setEndingPhase("none");
+    endingTimerRef.current = 0;
+    speechTriggeredRef.current = false;
+    roundDoneRef.current = false;
+    setRoundDone(false);
+    caughtRef.current = false;
+    setCaughtByNextbot(false);
+    setSubtitleText("Вы в лифте подъезда. Выйдите в коридор, затем направляйтесь к выходу.");
+  }, []);
+  const enterPgtLocation = useCallback((devButtsOverride, spawnAtRandomPorch = false) => {
     if (!pgtUnlockedRef.current) {
       pgtUnlockedRef.current = true;
       setPgtUnlocked(true);
@@ -3082,6 +3151,7 @@ function ArenaGameWidget() {
     setLocationId("pgt");
     if (arenaGroupRef.current) arenaGroupRef.current.visible = false;
     if (pgtGroupRef.current) pgtGroupRef.current.visible = true;
+    if (entranceGroupRef.current) entranceGroupRef.current.visible = false;
     obstaclesRef.current = pgtObstaclesRef.current;
     rampsRef.current = pgtRampsRef.current;
     crystalsRef.current = pgtCrystalsRef.current;
@@ -3099,15 +3169,19 @@ function ArenaGameWidget() {
       c.ring.visible = true;
     });
     if (sceneRef.current) {
-      sceneRef.current.background = new THREE.Color(13358561);
       if (sceneRef.current.fog instanceof THREE.FogExp2) {
         sceneRef.current.fog.color.setHex(13358561);
       }
     }
     const carried = typeof devButtsOverride === "number" ? devButtsOverride : playerRef.current.collected > 0 ? playerRef.current.collected : carryOverButtsRef.current;
-    playerRef.current.x = 0;
+    const porchSpawn = spawnAtRandomPorch && pgtPorchesRef.current.length
+      ? pgtPorchesRef.current[Math.floor(Math.random() * pgtPorchesRef.current.length)]
+      : null;
+    playerRef.current.x = porchSpawn ? porchSpawn.x : 0;
     playerRef.current.y = EYE_HEIGHT;
-    playerRef.current.z = 42;
+    playerRef.current.z = porchSpawn
+      ? porchSpawn.doorZ - porchSpawn.inwardDirZ * 2.2
+      : 42;
     playerRef.current.vx = 0;
     playerRef.current.vz = 0;
     playerRef.current.vy = 0;
@@ -3116,7 +3190,7 @@ function ArenaGameWidget() {
     playerRef.current.jumpQueued = false;
     playerRef.current.hopCombo = 0;
     playerRef.current.bonusSpeed = 0;
-    playerRef.current.yaw = 0;
+    playerRef.current.yaw = porchSpawn && porchSpawn.inwardDirZ > 0 ? Math.PI : 0;
     playerRef.current.pitch = -0.04;
     playerRef.current.collected = carried;
     playerHealthRef.current = PLAYER_MAX_HEALTH;
@@ -3266,11 +3340,13 @@ function ArenaGameWidget() {
   const restartGame = useCallback(() => {
     if (locationRef.current === "pgt") {
       enterPgtLocation();
+    } else if (locationRef.current === "entrance") {
+      enterApartmentEntrance();
     } else {
       resetArenaSession();
     }
     setScreen("playing");
-  }, [enterPgtLocation, resetArenaSession]);
+  }, [enterApartmentEntrance, enterPgtLocation, resetArenaSession]);
   useEffect(() => {
     setPlaceholderPreviewUrl(createSanyaImageUrl());
     setDefaultItemPreviewUrl(createDefaultCigaretteButtDataUrl());
@@ -3282,6 +3358,39 @@ function ArenaGameWidget() {
     sceneRef.current = scene;
     scene.background = new THREE.Color(15660282);
     scene.fog = new THREE.FogExp2(15660282, 0.011);
+    const skyCanvas = document.createElement("canvas");
+    skyCanvas.width = 1024;
+    skyCanvas.height = 512;
+    const skyContext = skyCanvas.getContext("2d");
+    if (!skyContext) throw new Error("Could not create the sky texture.");
+    const skyGradient = skyContext.createLinearGradient(0, 0, 0, skyCanvas.height);
+    skyGradient.addColorStop(0, "#378fce");
+    skyGradient.addColorStop(0.48, "#83bee5");
+    skyGradient.addColorStop(1, "#dceaf0");
+    skyContext.fillStyle = skyGradient;
+    skyContext.fillRect(0, 0, skyCanvas.width, skyCanvas.height);
+    skyContext.filter = "blur(15px)";
+    for (let cloudIndex = 0; cloudIndex < 28; cloudIndex++) {
+      const cloudX = (cloudIndex * 173 + 61) % skyCanvas.width;
+      const cloudY = 112 + (cloudIndex * 37) % 214;
+      skyContext.fillStyle = `rgba(255,255,255,${0.28 + cloudIndex % 4 * 0.045})`;
+      skyContext.beginPath();
+      skyContext.ellipse(
+        cloudX,
+        cloudY,
+        58 + cloudIndex % 5 * 17,
+        12 + cloudIndex % 3 * 7,
+        0,
+        0,
+        Math.PI * 2
+      );
+      skyContext.fill();
+    }
+    skyContext.filter = "none";
+    const skyTexture = new THREE.CanvasTexture(skyCanvas);
+    skyTexture.colorSpace = THREE.SRGBColorSpace;
+    skyTexture.mapping = THREE.EquirectangularReflectionMapping;
+    scene.background = skyTexture;
     const width = canvas.clientWidth || 640;
     const height = canvas.clientHeight || Math.round(width * 0.5625);
     const camera = new THREE.PerspectiveCamera(68, width / height, 0.1, 220);
@@ -3334,6 +3443,56 @@ function ArenaGameWidget() {
     pgtGroup.visible = false;
     pgtGroupRef.current = pgtGroup;
     scene.add(pgtGroup);
+    const entranceGroup = new THREE.Group();
+    entranceGroup.visible = false;
+    entranceGroupRef.current = entranceGroup;
+    scene.add(entranceGroup);
+    const entranceObstacles = [];
+    const entranceWallMat = new THREE.MeshStandardMaterial({ color: 13421772, roughness: 0.92 });
+    const entranceFloorMat = new THREE.MeshStandardMaterial({ color: 11119017, roughness: 0.96 });
+    const entranceMetalMat = new THREE.MeshStandardMaterial({ color: 7105644, roughness: 0.62, metalness: 0.32 });
+    const entranceDoorMat = new THREE.MeshStandardMaterial({ color: 8673094, roughness: 0.66, metalness: 0.38 });
+    const addEntranceBox = (w, h, d, x, y, z, material, collidable = true) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      entranceGroup.add(mesh);
+      if (collidable) entranceObstacles.push({ x, y, z, w, h, d });
+      return mesh;
+    };
+    const entranceFloor = new THREE.Mesh(
+      new THREE.PlaneGeometry(12, 20),
+      entranceFloorMat
+    );
+    entranceFloor.rotation.x = -Math.PI / 2;
+    entranceFloor.position.set(0, -0.035, -1);
+    entranceFloor.receiveShadow = true;
+    entranceGroup.add(entranceFloor);
+    addEntranceBox(0.3, 3.1, 20, -5.85, 1.55, -1, entranceWallMat);
+    addEntranceBox(0.3, 3.1, 20, 5.85, 1.55, -1, entranceWallMat);
+    addEntranceBox(12, 3.1, 0.3, 0, 1.55, 8.85, entranceWallMat);
+    addEntranceBox(4.65, 3.1, 0.3, -3.675, 1.55, -10.85, entranceWallMat);
+    addEntranceBox(4.65, 3.1, 0.3, 3.675, 1.55, -10.85, entranceWallMat);
+    addEntranceBox(2.7, 0.55, 0.3, 0, 2.825, -10.85, entranceWallMat);
+    addEntranceBox(12, 0.16, 20, 0, 3.15, -1, entranceWallMat, false);
+    addEntranceBox(0.18, 2.7, 3.8, -1.62, 1.35, 3.1, entranceMetalMat);
+    addEntranceBox(0.18, 2.7, 3.8, 1.62, 1.35, 3.1, entranceMetalMat);
+    addEntranceBox(3.42, 2.7, 0.18, 0, 1.35, 5.0, entranceMetalMat);
+    addEntranceBox(0.18, 2.7, 0.22, -1.42, 1.35, 0.78, entranceMetalMat);
+    addEntranceBox(0.18, 2.7, 0.22, 1.42, 1.35, 0.78, entranceMetalMat);
+    addEntranceBox(2.9, 0.18, 0.22, 0, 2.72, 0.78, entranceMetalMat);
+    const entranceElevator = entranceElevatorRef.current;
+    entranceElevator.leftDoor = addEntranceBox(1.2, 2.5, 0.12, -1.65, 1.25, 0.78, entranceDoorMat, false);
+    entranceElevator.rightDoor = addEntranceBox(1.2, 2.5, 0.12, 1.65, 1.25, 0.78, entranceDoorMat, false);
+    entranceElevator.leftCollision = { x: -1.65, y: 1.25, z: 0.78, w: 1.2, h: 2.5, d: 0.12 };
+    entranceElevator.rightCollision = { x: 1.65, y: 1.25, z: 0.78, w: 1.2, h: 2.5, d: 0.12 };
+    entranceObstacles.push(entranceElevator.leftCollision, entranceElevator.rightCollision);
+    addEntranceBox(0.24, 2.5, 0.16, -1.32, 1.25, -10.65, entranceDoorMat, false);
+    const entranceExitLight = new THREE.PointLight(13434879, 1.25, 8);
+    entranceExitLight.position.set(0, 2.45, -8.8);
+    entranceGroup.add(entranceExitLight);
+    entranceObstaclesRef.current = entranceObstacles;
     const floorGeo = new THREE.PlaneGeometry(ARENA_HALF * 2, ARENA_HALF * 2);
     const floorMat = new THREE.MeshStandardMaterial({
       color: 16317180,
@@ -3982,6 +4141,14 @@ function ArenaGameWidget() {
       color: 1975339,
       roughness: 0.98
     });
+    const potholeEdgeMat = new THREE.MeshStandardMaterial({
+      color: 5263440,
+      roughness: 0.98
+    });
+    const potholeMat = new THREE.MeshStandardMaterial({
+      color: 1975339,
+      roughness: 1
+    });
     const roadWidth = 10.6;
     const roadSpan = ARENA_HALF * 2 - 4;
     const roadNorthSouth = new THREE.Mesh(
@@ -4086,6 +4253,33 @@ function ArenaGameWidget() {
       lid.position.set(mx, 0.03, mz);
       pgtGroup.add(lid);
     });
+    const potholeGeometry = new THREE.CircleGeometry(1, 9);
+    const potholeConfigs = [
+      [-3.6, -43, 0.62, 0.42, 0.25],
+      [3.8, -35, 0.54, 0.38, -0.5],
+      [-3.4, -5, 0.48, 0.35, 0.72],
+      [3.9, 10.5, 0.62, 0.4, -0.32],
+      [-3.7, 39, 0.56, 0.39, 0.45],
+      [-38, -3.5, 0.58, 0.4, -0.6],
+      [-7.5, 3.8, 0.46, 0.34, 0.22],
+      [37, 3.4, 0.63, 0.42, 0.48],
+      [-45, -2.6, 0.52, 0.36, -0.28],
+      [8.2, -3.6, 0.5, 0.36, 0.62]
+    ];
+    potholeConfigs.forEach(([px, pz, rx, rz, rot]) => {
+      const edge = new THREE.Mesh(potholeGeometry, potholeEdgeMat);
+      edge.rotation.x = -Math.PI / 2;
+      edge.rotation.z = rot;
+      edge.scale.set(rx * 1.28, rz * 1.28, 1);
+      edge.position.set(px, 0.027, pz);
+      pgtGroup.add(edge);
+      const hole = new THREE.Mesh(potholeGeometry, potholeMat);
+      hole.rotation.x = -Math.PI / 2;
+      hole.rotation.z = rot;
+      hole.scale.set(rx, rz, 1);
+      hole.position.set(px, 0.035, pz);
+      pgtGroup.add(hole);
+    });
     const crackConfigs = [
       [-1.8, 11.2, 2.8, 0.11, 0.42],
       [1.9, 23.4, 3.2, 0.1, -0.55],
@@ -4094,7 +4288,18 @@ function ArenaGameWidget() {
       [-14.5, -1.7, 3, 0.11, 0.28],
       [17.8, 1.9, 2.9, 0.12, -0.46],
       [-31, 1.4, 3.3, 0.1, 0.51],
-      [33.5, -1.6, 2.7, 0.11, -0.39]
+      [33.5, -1.6, 2.7, 0.11, -0.39],
+      [-4.3, -42.1, 3.2, 0.12, -0.48],
+      [2.4, -34.2, 2.7, 0.1, 0.68],
+      [-3.5, -5.2, 2.5, 0.12, -0.32],
+      [4.1, 10.2, 3.1, 0.1, 0.54],
+      [-4.1, 38.1, 2.8, 0.12, -0.65],
+      [-37.2, 4.1, 3.2, 0.11, 0.39],
+      [-43, -3.8, 2.6, 0.1, -0.72],
+      [36.5, 4.2, 3.4, 0.12, -0.43],
+      [8.6, -4.4, 2.9, 0.1, 0.3],
+      [29.5, -4.1, 2.7, 0.11, -0.58],
+      [-29.2, 3.7, 2.6, 0.1, 0.62]
     ];
     crackConfigs.forEach(([cx, cz, len, wid, rot]) => {
       const crack = new THREE.Mesh(
@@ -4103,7 +4308,7 @@ function ArenaGameWidget() {
       );
       crack.rotation.x = -Math.PI / 2;
       crack.rotation.z = rot;
-      crack.position.set(cx, 0.031, cz);
+      crack.position.set(cx, 0.038, cz);
       pgtGroup.add(crack);
     });
     const concreteFenceMat = new THREE.MeshStandardMaterial({
@@ -5538,7 +5743,7 @@ function ArenaGameWidget() {
         new THREE.BoxGeometry(0.24, 0.12, 0.34),
         grandmaShoeMat
       );
-      shoe.position.set(sx, 0.38, 0.58);
+      shoe.position.set(sx, 0.12, 0.58);
       shoe.castShadow = true;
       grandmaGroup.add(shoe);
     });
@@ -5562,7 +5767,7 @@ function ArenaGameWidget() {
     );
     grandmaHairBun.position.set(0, 1.66, -0.18);
     grandmaGroup.add(grandmaHairBun);
-    grandmaGroup.position.set(16, 0.52, 15);
+    grandmaGroup.position.set(16, 0.03, 15);
     grandmaGroup.rotation.y = Math.PI;
     pgtGroup.add(grandmaGroup);
     grandmaMeshRef.current = grandmaGroup;
@@ -6110,42 +6315,170 @@ function ArenaGameWidget() {
     mopedGroupRef.current = mopedRoot;
     mopedPitchPivotRef.current = wheeliePivot;
     pgtGroup.add(mopedRoot);
-    const trunkMat = new THREE.MeshStandardMaterial({
-      color: 6045747,
+    const oakTrunkMat = new THREE.MeshStandardMaterial({
+      color: 4994337,
       roughness: 0.95
     });
-    const foliageMat = new THREE.MeshStandardMaterial({
-      color: 3043136,
-      roughness: 0.9
+    const birchTrunkMat = new THREE.MeshStandardMaterial({
+      color: 15196378,
+      roughness: 0.92
     });
-    const treePositions = [
-      [-11, -13],
-      [11, -13],
-      [-11, 12],
-      [11, 12],
-      [-37, -14],
-      [37, -14],
-      [-37, 13],
-      [37, 13],
-      [-12, -38],
-      [12, -38]
+    const birchBarkMarkMat = new THREE.MeshStandardMaterial({
+      color: 2894892,
+      roughness: 0.96
+    });
+    const oakFoliageMats = [
+      new THREE.MeshStandardMaterial({ color: 3043136, roughness: 0.9 }),
+      new THREE.MeshStandardMaterial({ color: 3705413, roughness: 0.9 }),
+      new THREE.MeshStandardMaterial({ color: 2644297, roughness: 0.92 })
     ];
-    treePositions.forEach(([tx, tz]) => {
-      pgtObstacles.push({ x: tx, y: 1.5, z: tz, w: 0.9, h: 3, d: 0.9 });
+    const birchFoliageMats = [
+      new THREE.MeshStandardMaterial({ color: 4829985, roughness: 0.9 }),
+      new THREE.MeshStandardMaterial({ color: 6466614, roughness: 0.9 }),
+      new THREE.MeshStandardMaterial({ color: 5610837, roughness: 0.91 })
+    ];
+    const oakTrunkGeometry = new THREE.CylinderGeometry(0.48, 0.62, 3.6, 9);
+    const birchTrunkGeometry = new THREE.CylinderGeometry(0.2, 0.3, 4.25, 9);
+    const oakCrownGeometry = new THREE.DodecahedronGeometry(2.1, 1);
+    const birchCrownGeometry = new THREE.DodecahedronGeometry(1.72, 1);
+    const birchBarkMarkGeometry = new THREE.TorusGeometry(0.25, 0.025, 5, 12);
+    const treePositions = [
+      [-11, -13, "birch"],
+      [11, -13, "oak"],
+      [-11, 12, "oak"],
+      [11, 12, "birch"],
+      [-37, -14, "birch"],
+      [37, -14, "oak"],
+      [-37, 13, "oak"],
+      [37, 13, "birch"],
+      [-12, -38, "birch"],
+      [12, -38, "oak"],
+      [-47, -42, "oak"],
+      [47, -42, "birch"],
+      [-47, 42, "birch"],
+      [47, 42, "oak"],
+      [-18, -46, "birch"],
+      [18, -46, "oak"],
+      [-45, -32, "oak"],
+      [45, -32, "birch"],
+      [-45, 32, "birch"],
+      [45, 32, "oak"],
+      [-18, 46, "oak"],
+      [8, 46, "birch"]
+    ];
+    treePositions.forEach(([tx, tz, type], idx) => {
+      const isBirch = type === "birch";
+      const trunkHeight = isBirch ? 4.25 : 3.6;
+      pgtObstacles.push({
+        x: tx,
+        y: trunkHeight / 2,
+        z: tz,
+        w: isBirch ? 0.72 : 1.24,
+        h: trunkHeight,
+        d: isBirch ? 0.72 : 1.24
+      });
+      const treeGroup = new THREE.Group();
+      treeGroup.position.set(tx, 0, tz);
       const trunk = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.28, 0.36, 3.2, 8),
-        trunkMat
+        isBirch ? birchTrunkGeometry : oakTrunkGeometry,
+        isBirch ? birchTrunkMat : oakTrunkMat
       );
-      trunk.position.set(tx, 1.6, tz);
+      trunk.position.y = trunkHeight / 2;
       trunk.castShadow = true;
-      pgtGroup.add(trunk);
-      const crown = new THREE.Mesh(
-        new THREE.DodecahedronGeometry(2.3, 1),
-        foliageMat
-      );
-      crown.position.set(tx, 4.4, tz);
-      crown.castShadow = true;
-      pgtGroup.add(crown);
+      trunk.receiveShadow = true;
+      treeGroup.add(trunk);
+      if (isBirch) {
+        [0.85, 1.55, 2.3, 3.05, 3.7].forEach((height, markIdx) => {
+          const barkMark = new THREE.Mesh(birchBarkMarkGeometry, birchBarkMarkMat);
+          barkMark.rotation.x = Math.PI / 2;
+          barkMark.rotation.y = markIdx * 0.6;
+          barkMark.position.y = height;
+          treeGroup.add(barkMark);
+        });
+        [
+          [-0.2, 4.05, 0, 0.68, 0.8, 0.7],
+          [0.15, 4.75, 0.1, 0.74, 0.82, 0.76],
+          [-0.1, 5.45, -0.05, 0.7, 0.8, 0.72],
+          [0.05, 4.45, -0.45, 0.62, 0.72, 0.62]
+        ].forEach(([cx, cy, cz, sx, sy, sz], crownIdx) => {
+          const crown = new THREE.Mesh(
+            birchCrownGeometry,
+            birchFoliageMats[(idx + crownIdx) % birchFoliageMats.length]
+          );
+          crown.position.set(cx, cy, cz);
+          crown.scale.set(sx, sy, sz);
+          crown.castShadow = true;
+          treeGroup.add(crown);
+        });
+      } else {
+        [
+          [0, 4.05, 0, 1, 0.86, 1],
+          [-1.05, 3.85, 0.15, 0.7, 0.67, 0.72],
+          [1.05, 3.92, -0.05, 0.73, 0.7, 0.7],
+          [0.1, 4.8, 0.55, 0.72, 0.7, 0.75],
+          [0.1, 3.8, -1.05, 0.68, 0.67, 0.7]
+        ].forEach(([cx, cy, cz, sx, sy, sz], crownIdx) => {
+          const crown = new THREE.Mesh(
+            oakCrownGeometry,
+            oakFoliageMats[(idx + crownIdx) % oakFoliageMats.length]
+          );
+          crown.position.set(cx, cy, cz);
+          crown.scale.set(sx, sy, sz);
+          crown.castShadow = true;
+          treeGroup.add(crown);
+        });
+      }
+      pgtGroup.add(treeGroup);
+    });
+    const shrubGeometry = new THREE.DodecahedronGeometry(0.52, 1);
+    const shrubMaterials = [
+      new THREE.MeshStandardMaterial({ color: 3036964, roughness: 0.94 }),
+      new THREE.MeshStandardMaterial({ color: 4092465, roughness: 0.94 }),
+      new THREE.MeshStandardMaterial({ color: 2777646, roughness: 0.95 })
+    ];
+    const shrubPositions = [
+      [-16, -18], [16, -18], [-16, 18], [16, 18],
+      [-45, -9], [45, -9], [-45, 9], [45, 9],
+      [-18, -44], [-38, -42], [38, -42],
+      [-45, 42], [45, 42], [-18, 44]
+    ];
+    const litterGeometry = new THREE.DodecahedronGeometry(0.15, 0);
+    const litterMat = new THREE.MeshStandardMaterial({
+      color: 8289918,
+      roughness: 0.98
+    });
+    const canGeometry = new THREE.CylinderGeometry(0.065, 0.065, 0.22, 8);
+    const litterCanMats = [
+      new THREE.MeshStandardMaterial({ color: 8876920, roughness: 0.82, metalness: 0.2 }),
+      new THREE.MeshStandardMaterial({ color: 4359680, roughness: 0.82, metalness: 0.18 }),
+      new THREE.MeshStandardMaterial({ color: 10185382, roughness: 0.84, metalness: 0.15 })
+    ];
+    shrubPositions.forEach(([sx, sz], idx) => {
+      [
+        [-0.34, 0.34, 0.9],
+        [0.34, 0.36, 0.82],
+        [0, 0.58, 0.74]
+      ].forEach(([ox, oy, scale], leafIdx) => {
+        const leaf = new THREE.Mesh(
+          shrubGeometry,
+          shrubMaterials[(idx + leafIdx) % shrubMaterials.length]
+        );
+        leaf.position.set(sx + ox, oy, sz + (leafIdx === 1 ? 0.12 : -0.08));
+        leaf.scale.set(scale, scale * 0.76, scale);
+        leaf.castShadow = true;
+        pgtGroup.add(leaf);
+      });
+      const litterAngle = idx * 2.17;
+      const scrap = new THREE.Mesh(litterGeometry, litterMat);
+      scrap.position.set(sx + Math.cos(litterAngle) * 0.9, 0.12, sz + Math.sin(litterAngle) * 0.9);
+      scrap.rotation.set(0.2, litterAngle, 0.4);
+      pgtGroup.add(scrap);
+      if (idx % 2 === 0) {
+        const can = new THREE.Mesh(canGeometry, litterCanMats[(idx / 2) % litterCanMats.length]);
+        can.position.set(sx - Math.cos(litterAngle) * 0.72, 0.1, sz - Math.sin(litterAngle) * 0.72);
+        can.rotation.set(0, litterAngle, Math.PI / 2);
+        pgtGroup.add(can);
+      }
     });
     pgtObstaclesRef.current = pgtObstacles;
     pgtRampsRef.current = [];
@@ -6529,6 +6862,10 @@ function ArenaGameWidget() {
         }
         return;
       }
+      if (e.code === "Escape" && mouseLookEnabledRef.current && document.pointerLockElement !== canvas) {
+        mouseLookEnabledRef.current = false;
+        setMouseLookEnabled(false);
+      }
       keysRef.current[e.code] = true;
       if (kioskOpenRef.current) {
         if (e.code === "Escape" || e.code === "KeyE") {
@@ -6550,6 +6887,33 @@ function ArenaGameWidget() {
         if (e.code === "Escape") {
           inventoryOpenRef.current = false;
           setInventoryOpen(false);
+        }
+        return;
+      }
+      if (screenRef.current === "playing" && e.code === "KeyK") {
+        e.preventDefault();
+        if (e.repeat) return;
+        const enableMouseLook = !mouseLookEnabledRef.current;
+        mouseLookEnabledRef.current = enableMouseLook;
+        mouseLookBaselinePendingRef.current = enableMouseLook;
+        setMouseLookEnabled(enableMouseLook);
+        if (!enableMouseLook) {
+          if (document.pointerLockElement === canvas) document.exitPointerLock();
+        } else if (typeof canvas.requestPointerLock === "function") {
+          const reportLockFailure = (error) => {
+            console.error("Could not lock the mouse pointer.", error);
+            setSubtitleText("Захват не сработал — камера всё равно управляется мышью без ЛКМ.");
+          };
+          try {
+            const lockRequest = canvas.requestPointerLock();
+            if (lockRequest && typeof lockRequest.catch === "function") {
+              lockRequest.catch(reportLockFailure);
+            }
+          } catch (error) {
+            reportLockFailure(error);
+          }
+        } else {
+          setSubtitleText("Захват мыши не поддерживается — камера управляется мышью без ЛКМ.");
         }
         return;
       }
@@ -6586,6 +6950,12 @@ function ArenaGameWidget() {
     const onPointerDown = (e) => {
       if (screenRef.current !== "playing") return;
       if (e.target?.closest("button")) return;
+      if (document.pointerLockElement === canvas || mouseLookEnabledRef.current) {
+        if (e.button === 0 && buttEquippedRef.current && locationRef.current === "pgt") {
+          throwCigaretteButt();
+        }
+        return;
+      }
       pointerDownPos = { x: e.clientX, y: e.clientY };
       dragLookRef.current = {
         active: true,
@@ -6600,11 +6970,25 @@ function ArenaGameWidget() {
       }
     };
     const onPointerMove = (e) => {
-      if (screenRef.current !== "playing" || !dragLookRef.current.active) return;
-      const dx = e.clientX - dragLookRef.current.lastX;
-      const dy = e.clientY - dragLookRef.current.lastY;
-      dragLookRef.current.lastX = e.clientX;
-      dragLookRef.current.lastY = e.clientY;
+      const pointerLockedNow = document.pointerLockElement === canvas;
+      const dx = pointerLockedNow
+        ? e.movementX
+        : e.clientX - dragLookRef.current.lastX;
+      const dy = pointerLockedNow
+        ? e.movementY
+        : e.clientY - dragLookRef.current.lastY;
+      if (!pointerLockedNow) {
+        dragLookRef.current.lastX = e.clientX;
+        dragLookRef.current.lastY = e.clientY;
+      }
+      if (
+        screenRef.current !== "playing" ||
+        !pointerLockedNow && !mouseLookEnabledRef.current && !dragLookRef.current.active
+      ) return;
+      if (!pointerLockedNow && mouseLookBaselinePendingRef.current) {
+        mouseLookBaselinePendingRef.current = false;
+        return;
+      }
       const sens = sensRef.current * 42e-4;
       playerRef.current.yaw -= dx * sens;
       playerRef.current.pitch = THREE.MathUtils.clamp(
@@ -6631,8 +7015,22 @@ function ArenaGameWidget() {
         }
       }
     };
+    const onPointerLockChange = () => {
+      const locked = document.pointerLockElement === canvas;
+      setPointerLocked(locked);
+      if (locked) {
+        pointerLockWasActiveRef.current = true;
+        mouseLookBaselinePendingRef.current = false;
+        dragLookRef.current.active = false;
+      } else if (pointerLockWasActiveRef.current) {
+        pointerLockWasActiveRef.current = false;
+        mouseLookEnabledRef.current = false;
+        setMouseLookEnabled(false);
+      }
+    };
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
+    document.addEventListener("pointerlockchange", onPointerLockChange);
     canvas.addEventListener("pointerdown", onPointerDown);
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
@@ -6782,6 +7180,18 @@ function ArenaGameWidget() {
         const lerpAlpha = Math.min(1, dt * 5);
         elevatorLeftLeafRef.current.position.x += (targetLeftX - elevatorLeftLeafRef.current.position.x) * lerpAlpha;
         elevatorRightLeafRef.current.position.x += (targetRightX - elevatorRightLeafRef.current.position.x) * lerpAlpha;
+      }
+      const entranceElevatorState = entranceElevatorRef.current;
+      if (locationRef.current === "entrance" && entranceElevatorState.phase === "closing") {
+        entranceElevatorState.amount = Math.min(1, entranceElevatorState.amount + dt / 0.85);
+        const doorOffset = 0.6 + 1.05 * (1 - entranceElevatorState.amount);
+        entranceElevatorState.leftDoor.position.x = -doorOffset;
+        entranceElevatorState.rightDoor.position.x = doorOffset;
+        entranceElevatorState.leftCollision.x = -doorOffset;
+        entranceElevatorState.rightCollision.x = doorOffset;
+        if (entranceElevatorState.amount >= 1) {
+          entranceElevatorState.phase = "closed";
+        }
       }
       for (const c of crystalsRef.current) {
         if (!c.collected) {
@@ -7414,6 +7824,17 @@ function ArenaGameWidget() {
             p.grounded = false;
           }
         }
+        if (locationRef.current === "entrance") {
+          const elevator = entranceElevatorRef.current;
+          if (elevator.phase === "open" && p.z < 0.15) {
+            elevator.phase = "closing";
+            setSubtitleText("Вы вышли из лифта — двери закрываются. Идите к выходу из подъезда.");
+          }
+          if (elevator.phase === "closed" && p.z < -10.1 && Math.abs(p.x) < 1.45) {
+            enterPgtLocation(undefined, true);
+            setSubtitleText("Вы вышли из подъезда в случайный двор ПГТ.");
+          }
+        }
         let collectedNow = false;
         for (const c of crystalsRef.current) {
           if (c.collected) {
@@ -7956,7 +8377,7 @@ function ArenaGameWidget() {
           nb.y = nb.feetY + NEXTBOT_HEIGHT / 2 + 0.04;
           endingTimerRef.current += dt;
           if (endingTimerRef.current >= 1.15) {
-            enterPgtLocation();
+            enterApartmentEntrance();
           }
         }
         if (collectedNow || now - lastUiSync > 70) {
@@ -8030,10 +8451,13 @@ function ArenaGameWidget() {
       resizeObserver.disconnect();
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
+      document.removeEventListener("pointerlockchange", onPointerLockChange);
+      if (document.pointerLockElement === canvas) document.exitPointerLock();
       canvas.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
       window.removeEventListener("pointercancel", onPointerUp);
+      skyTexture.dispose();
       thrownButtGeometry.dispose();
       thrownButtMaterial.dispose();
       grandmaPieGeometry.dispose();
@@ -8048,6 +8472,7 @@ function ArenaGameWidget() {
       renderer.dispose();
     };
   }, [
+    enterApartmentEntrance,
     enterPgtLocation,
     damagePlayer,
     playCaughtTone,
@@ -8209,6 +8634,9 @@ function ArenaGameWidget() {
   }, [playPickupTone, speakNextbotPhrase]);
   const handleOpenMenu = () => {
     dragLookRef.current.active = false;
+    mouseLookEnabledRef.current = false;
+    setMouseLookEnabled(false);
+    if (document.pointerLockElement === canvasRef.current) document.exitPointerLock();
     setScreen("menu");
   };
   const taskProgressPct = Math.min(
@@ -8306,6 +8734,9 @@ function ArenaGameWidget() {
                 ] }),
                 /* @__PURE__ */ jsx(Progress, { value: taskProgressPct, max: 100, className: "h-2" }),
                 doorOpen && endingPhase === "none" && /* @__PURE__ */ jsx("span", { className: "text-[11px] font-medium text-primary leading-tight", children: "Забегите в кабину лифта на северной стене!" })
+              ] }) : locationId === "entrance" ? /* @__PURE__ */ jsxs("div", { className: "bg-card/90 backdrop-blur-[2px] border border-border rounded-lg px-3 py-2 flex flex-col gap-1", children: [
+                /* @__PURE__ */ jsx("span", { className: "text-xs font-medium text-foreground flex items-center gap-1.5", children: "Подъезд · Путь к ПГТ" }),
+                /* @__PURE__ */ jsx("span", { className: "text-[11px] text-muted-foreground leading-tight", children: "Выйдите из лифта — двери закроются. Затем пройдите к выходу в конце подъезда." })
               ] }) : /* @__PURE__ */ jsxs("div", { className: "bg-card/90 backdrop-blur-[2px] border border-border rounded-lg px-3 py-2 flex flex-col gap-1", children: [
                 /* @__PURE__ */ jsxs("span", { className: "text-xs font-medium text-foreground flex items-center gap-1.5", children: [
                   /* @__PURE__ */ jsx("span", { className: "material-icons !text-sm text-primary", children: gopnikState === "chasing" ? "directions_run" : gopnikState === "hiding" ? "door_front" : ridingMoped ? "two_wheeler" : gopnikState === "feasting" || gopnikState === "going_to_garages" ? "celebration" : "location_city" }),
@@ -8325,7 +8756,8 @@ function ArenaGameWidget() {
                 ) : "Нажмите [E] · Открыть / закрыть дверь" })
               ] }),
               /* @__PURE__ */ jsxs("div", { className: "flex items-center gap-2 flex-wrap", children: [
-                /* @__PURE__ */ jsx(Badge, { variant: "secondary", children: locationId === "arena" ? "Локация 1: Арена" : "Локация 2: ПГТ" }),
+                /* @__PURE__ */ jsx(Badge, { variant: "secondary", children: locationId === "arena" ? "Локация 1: Арена" : locationId === "entrance" ? "Локация 2: Подъезд" : "Локация 3: ПГТ" }),
+                /* @__PURE__ */ jsx(Badge, { variant: "outline", children: pointerLocked ? "Мышь закреплена · K" : mouseLookEnabled ? "Свободный обзор · K выключить" : "K — закрепить мышь" }),
                 bhopCombo > 0 && /* @__PURE__ */ jsx(Badge, { variant: "default", children: iso(`B-Hop ×${fmt(bhopCombo, 0)}`) }),
                 doorOpen && locationId === "arena" && /* @__PURE__ */ jsxs(Badge, { variant: "default", children: [
                   /* @__PURE__ */ jsx("span", { className: "material-icons !text-xs me-1", children: "elevator" }),
@@ -8921,7 +9353,7 @@ function ArenaGameWidget() {
               ] }),
               /* @__PURE__ */ jsxs("div", { className: "flex items-center justify-between gap-3 py-1.5 border-b border-border", children: [
                 /* @__PURE__ */ jsx("span", { className: "text-sm font-medium text-muted-foreground", children: "Обзор камеры" }),
-                /* @__PURE__ */ jsx(Badge, { variant: "outline", children: "ЛКМ + мышь / Стрелки" })
+                /* @__PURE__ */ jsx(Badge, { variant: "outline", children: "K — мышь без ЛКМ / ЛКМ + мышь / Стрелки" })
               ] }),
               /* @__PURE__ */ jsxs("div", { className: "flex items-center justify-between gap-3 py-1.5 border-b border-border", children: [
                 /* @__PURE__ */ jsx("span", { className: "text-sm font-medium text-muted-foreground", children: "Прыжок / Вилли на мопеде" }),
@@ -9023,8 +9455,8 @@ function ArenaGameWidget() {
             /* @__PURE__ */ jsx("span", { className: "text-sm font-medium text-foreground tabular-nums leading-tight text-center w-full", children: ridingMoped ? wheelieAngle > 5 ? iso(`Вилли ${fmt(wheelieAngle, 0, "°")}`) : "Shift / Пробел" : bhopCombo > 0 ? iso(`×${fmt(bhopCombo, 0)}`) : "—" })
           ] }),
           /* @__PURE__ */ jsxs("div", { className: "flex flex-col items-center gap-0.5 min-w-0 flex-1", children: [
-            /* @__PURE__ */ jsx("span", { className: "text-xs text-muted-foreground font-medium leading-tight text-center w-full", children: locationId === "arena" ? "Саня" : "Пацаны" }),
-            /* @__PURE__ */ jsx("span", { className: "text-sm font-medium text-foreground tabular-nums leading-tight text-center w-full", children: locationId === "arena" ? iso(`${fmt(nextbotDistance, 0, " м")} · ${fmt(nextbotSpeed, 0, " м/с")}`) : gopnikState === "allies_hunting" ? iso(`Союзники · Нефоры ${fmt(neforsScaredCount, 0)}/3`) : gopnikState === "feasting" ? polyanaSmashed ? "Поляна снесена!" : "Поляна за гаражами" : gopnikState === "going_to_garages" ? "Идут за гаражи" : gopnikState === "hiding" ? iso(`В подъезде · ${fmt(hideTimerDisplay, 1, " с")}`) : gopnikState === "chasing" ? iso(`Погоня · ${fmt(gopnikDistance, 0, " м")}`) : iso(`Идут · ${fmt(gopnikDistance, 0, " м")}`) })
+            /* @__PURE__ */ jsx("span", { className: "text-xs text-muted-foreground font-medium leading-tight text-center w-full", children: locationId === "arena" ? "Саня" : locationId === "entrance" ? "Переход" : "Пацаны" }),
+            /* @__PURE__ */ jsx("span", { className: "text-sm font-medium text-foreground tabular-nums leading-tight text-center w-full", children: locationId === "arena" ? iso(`${fmt(nextbotDistance, 0, " м")} · ${fmt(nextbotSpeed, 0, " м/с")}`) : locationId === "entrance" ? "Подъезд → ПГТ" : gopnikState === "allies_hunting" ? iso(`Союзники · Нефоры ${fmt(neforsScaredCount, 0)}/3`) : gopnikState === "feasting" ? polyanaSmashed ? "Поляна снесена!" : "Поляна за гаражами" : gopnikState === "going_to_garages" ? "Идут за гаражи" : gopnikState === "hiding" ? iso(`В подъезде · ${fmt(hideTimerDisplay, 1, " с")}`) : gopnikState === "chasing" ? iso(`Погоня · ${fmt(gopnikDistance, 0, " м")}`) : iso(`Идут · ${fmt(gopnikDistance, 0, " м")}`) })
           ] })
         ] }),
         /* @__PURE__ */ jsxs("div", { className: "px-5 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0", children: [
