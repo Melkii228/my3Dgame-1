@@ -5876,6 +5876,9 @@ function ArenaGameWidget() {
         ms.speed = 0;
         ridingMopedRef.current = true;
         setRidingMoped(true);
+        playerRef.current.x = ms.x;
+        playerRef.current.z = ms.z;
+        playerRef.current.y = EYE_HEIGHT + 0.18;
         playerRef.current.yaw = ms.yaw + Math.PI;
         setSubtitleText(
           "Вы сели на мопед! W/S — газ/тормоз, A/D — руль, Shift или Пробел — стант (вилли), E — слезть."
@@ -5908,9 +5911,13 @@ function ArenaGameWidget() {
           mopedBoughtRef.current = true;
           mopedStateRef.current.bought = true;
           mopedStateRef.current.riding = true;
+          mopedStateRef.current.speed = 0;
           setMopedBought(true);
           ridingMopedRef.current = true;
           setRidingMoped(true);
+          playerRef.current.x = mopedStateRef.current.x;
+          playerRef.current.z = mopedStateRef.current.z;
+          playerRef.current.y = EYE_HEIGHT + 0.18;
           playerRef.current.yaw = mopedStateRef.current.yaw + Math.PI;
           playPickupTone(14);
           const reply = "Ключи твои, братан! Газуй и делай вилли на Shift!";
@@ -6596,6 +6603,10 @@ function ArenaGameWidget() {
           if (mopedPitchPivotRef.current) {
             mopedPitchPivotRef.current.rotation.x = ms.wheeliePitch;
           }
+          if (mopedGroupRef.current) {
+            mopedGroupRef.current.position.set(ms.x, 0, ms.z);
+            mopedGroupRef.current.rotation.y = ms.yaw;
+          }
           p.x = ms.x;
           p.z = ms.z;
           p.y = EYE_HEIGHT + 0.18 + Math.abs(ms.wheeliePitch) * 0.65;
@@ -7245,9 +7256,21 @@ function ArenaGameWidget() {
             );
           }
         }
-        camera.position.set(p.x, p.y, p.z);
-        const euler = new THREE.Euler(p.pitch, p.yaw, 0, "YXZ");
-        camera.quaternion.setFromEuler(euler);
+        if (ridingMopedRef.current) {
+          const ms = mopedStateRef.current;
+          const forwardX = Math.sin(ms.yaw);
+          const forwardZ = Math.cos(ms.yaw);
+          camera.position.set(
+            p.x - forwardX * 6.2,
+            p.y + 2.35,
+            p.z - forwardZ * 6.2
+          );
+          camera.lookAt(p.x, p.y - 0.35, p.z);
+        } else {
+          camera.position.set(p.x, p.y, p.z);
+          const euler = new THREE.Euler(p.pitch, p.yaw, 0, "YXZ");
+          camera.quaternion.setFromEuler(euler);
+        }
       } else if (screenRef.current !== "playing") {
         const orbitAngle = elapsed * 0.22;
         const radius = 44;
