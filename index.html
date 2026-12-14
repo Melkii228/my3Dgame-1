@@ -1399,6 +1399,7 @@ const GOPNIK_CHASE_SPEED = 11.4;
 const KHRUMKA_PRICE = 12;
 const MOPED_PRICE = 15;
 const DEV_MODE_BUTTS = 30;
+const DEV_MODE_HRYVNIA = 500;
 const HOMELESS_X = 14.2;
 const HOMELESS_Z = 37.8;
 const KIOSK_X = -15.5;
@@ -3130,6 +3131,7 @@ function ArenaGameWidget() {
     });
     pgtCrystalsRef.current.forEach((c) => {
       c.collected = false;
+      c.respawnAt = 0;
       c.sprite.visible = true;
       c.ring.visible = true;
     });
@@ -3165,8 +3167,9 @@ function ArenaGameWidget() {
     setKioskOpen(false);
     nearKioskRef.current = false;
     setNearKiosk(false);
-    hryvniaCountRef.current = 0;
-    setHryvniaCount(0);
+    const startingHryvnia = typeof devButtsOverride === "number" ? DEV_MODE_HRYVNIA : 0;
+    hryvniaCountRef.current = startingHryvnia;
+    setHryvniaCount(startingHryvnia);
     nearGrandmaRef.current = false;
     setNearGrandma(false);
     grandmaDialogOpenRef.current = false;
@@ -3231,7 +3234,7 @@ function ArenaGameWidget() {
     setButtEquipped(false);
     thrownButtsRef.current.forEach((tb) => {
       pgtGroupRef.current?.remove(tb.mesh);
-      pgtGroupRef.current?.remove(tb.emberLight);
+      if (tb.emberLight) pgtGroupRef.current?.remove(tb.emberLight);
     });
     thrownButtsRef.current = [];
     setCollectedCount(carried);
@@ -3254,7 +3257,7 @@ function ArenaGameWidget() {
     enterPgtLocation(DEV_MODE_BUTTS);
     dragLookRef.current.active = false;
     setSubtitleText(
-      `Режим разработчика: ПГТ открыт, выдано ${DEV_MODE_BUTTS} окурков!`
+      `Режим разработчика: выдано ${DEV_MODE_BUTTS} окурков и ${DEV_MODE_HRYVNIA} грн!`
     );
     setScreen("playing");
   }, [enterPgtLocation]);
@@ -3431,6 +3434,13 @@ function ArenaGameWidget() {
     renderer.toneMapping = THREE.LinearToneMapping;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    const thrownButtGeometry = new THREE.CylinderGeometry(0.032, 0.032, 0.22, 8);
+    const thrownButtMaterial = new THREE.MeshStandardMaterial({
+      color: 14849090,
+      emissive: 16347926,
+      emissiveIntensity: 0.45,
+      roughness: 0.7
+    });
     const hemiLight = new THREE.HemisphereLight(16777215, 9348286, 1.3);
     hemiLight.position.set(0, 45, 0);
     scene.add(hemiLight);
@@ -5468,7 +5478,9 @@ function ArenaGameWidget() {
         collected: false,
         sprite,
         ring,
-        phase: idx * 0.55
+        phase: idx * 0.55,
+        respawnable: idx < 5,
+        respawnAt: 0
       };
     });
     const benchCoords = [
@@ -6215,27 +6227,21 @@ function ArenaGameWidget() {
       const forwardX = -Math.sin(p.yaw) * Math.cos(p.pitch);
       const forwardY = Math.sin(p.pitch);
       const forwardZ = -Math.cos(p.yaw) * Math.cos(p.pitch);
-      const buttGeo = new THREE.CylinderGeometry(0.032, 0.032, 0.22, 8);
-      const buttMat = new THREE.MeshStandardMaterial({
-        color: 14849090,
-        emissive: 16347926,
-        emissiveIntensity: 0.45,
-        roughness: 0.7
-      });
-      const mesh = new THREE.Mesh(buttGeo, buttMat);
+      if (thrownButtsRef.current.length >= 24) {
+        const oldestButt = thrownButtsRef.current.shift();
+        pgtGroup.remove(oldestButt.mesh);
+        if (oldestButt.emberLight) pgtGroup.remove(oldestButt.emberLight);
+      }
+      const mesh = new THREE.Mesh(thrownButtGeometry, thrownButtMaterial);
       const startX = p.x + forwardX * 0.65;
       const startY = p.y - 0.18 + forwardY * 0.4;
       const startZ = p.z + forwardZ * 0.65;
       mesh.position.set(startX, startY, startZ);
       mesh.rotation.set(Math.PI / 2, p.yaw, 0);
       pgtGroup.add(mesh);
-      const emberLight = new THREE.PointLight(16347926, 1.1, 3.2);
-      emberLight.position.set(startX, startY + 0.06, startZ);
-      pgtGroup.add(emberLight);
       const throwSpeed = 13.5;
       thrownButtsRef.current.push({
         mesh,
-        emberLight,
         x: startX,
         y: startY,
         z: startZ,
@@ -7012,8 +7018,15 @@ function ArenaGameWidget() {
             pigeonSoundTimerRef.current = 0.65;
             playPigeonCooTone();
           }
-          for (const tb of thrownButtsRef.current) {
+          for (let tbIndex = thrownButtsRef.current.length - 1; tbIndex >= 0; tbIndex--) {
+            const tb = thrownButtsRef.current[tbIndex];
             tb.age += dt;
+            if (tb.age >= 5) {
+              pgtGroup.remove(tb.mesh);
+              if (tb.emberLight) pgtGroup.remove(tb.emberLight);
+              thrownButtsRef.current.splice(tbIndex, 1);
+              continue;
+            }
             if (!tb.settled) {
               tb.vy -= GRAVITY * 0.72 * dt;
               tb.x += tb.vx * dt;
@@ -7087,8 +7100,6 @@ function ArenaGameWidget() {
                 }
               }
             }
-            tb.emberLight.position.set(tb.x, tb.y + 0.06, tb.z);
-            tb.emberLight.intensity = tb.age < 7 ? 0.9 + Math.sin(elapsed * 14 + tb.age) * 0.35 : 0;
           }
           if (polyanaSmashedRef.current) {
             for (const sp of scatteredPropsRef.current) {
@@ -7371,11 +7382,18 @@ function ArenaGameWidget() {
         }
         let collectedNow = false;
         for (const c of crystalsRef.current) {
-          if (c.collected) continue;
+          if (c.collected) {
+            if (!c.respawnable || !c.respawnAt || now < c.respawnAt) continue;
+            c.collected = false;
+            c.respawnAt = 0;
+            c.sprite.visible = true;
+            c.ring.visible = true;
+          }
           const distXZ = Math.hypot(p.x - c.x, p.z - c.z);
           const distY = Math.abs(p.y - 0.5 - c.y);
           if (distXZ < 1.55 && distY < 1.85) {
             c.collected = true;
+            c.respawnAt = c.respawnable ? now + 10000 : 0;
             c.sprite.visible = false;
             c.ring.visible = false;
             p.collected += 1;
@@ -7984,6 +8002,8 @@ function ArenaGameWidget() {
       window.removeEventListener("pointercancel", onPointerUp);
       nextbotMatRef.current = null;
       itemMatRef.current = null;
+      thrownButtGeometry.dispose();
+      thrownButtMaterial.dispose();
       renderer.dispose();
     };
   }, [
