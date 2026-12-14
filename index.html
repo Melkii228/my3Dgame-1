@@ -1400,16 +1400,22 @@ const KHRUMKA_PRICE = 12;
 const MOPED_PRICE = 15;
 const DEV_MODE_BUTTS = 30;
 const DEV_MODE_HRYVNIA = 500;
+const SANYA_IMAGE_ASSET = "./assets/sanya.png";
+const SHOULDER_PATCH_ASSET = "./assets/shoulder-patch.jpg";
 const HOMELESS_X = 14.2;
 const HOMELESS_Z = 37.8;
 const KIOSK_X = -15.5;
 const KIOSK_Z = 36.5;
-const GAZYAVA_PRICE = 5;
-const KIRIKI_PRICE = 6;
+const GAZYAVA_PRICE_HRYVNIA = 25;
+const KIRIKI_PRICE_HRYVNIA = 35;
+const MOPED_STICKER_SELA_DALA_PRICE = 35;
+const MOPED_STICKER_DEREVENSKIY_DVIZH_PRICE = 50;
 const MOPED_DEALER_X = -37.2;
 const MOPED_DEALER_Z = 25.5;
 const MOPED_PARK_X = -35.2;
 const MOPED_PARK_Z = 25;
+const MOPED_GARAGE_X = -31.5;
+const MOPED_GARAGE_Z = 31.5;
 const POLYANA_CENTER_X = -50.8;
 const POLYANA_CENTER_Z = 27.5;
 const POLYANA_SEATS = [
@@ -1477,63 +1483,10 @@ function findSafeNextbotSpawn(playerX, playerZ, obstacles, ramps, minPlayerDist 
   }
   return bestCandidate ?? { x: 0, z: -46.5 };
 }
-function createBrightPlaceholderDataUrl() {
-  const c = document.createElement("canvas");
-  c.width = 512;
-  c.height = 512;
-  const g = c.getContext("2d");
-  if (g) {
-    const bgGrad = g.createLinearGradient(0, 0, 512, 512);
-    bgGrad.addColorStop(0, "#ff1744");
-    bgGrad.addColorStop(0.5, "#ff9100");
-    bgGrad.addColorStop(1, "#ffea00");
-    g.fillStyle = bgGrad;
-    g.fillRect(0, 0, c.width, c.height);
-    g.fillStyle = "rgba(17, 24, 39, 0.16)";
-    for (let i = -512; i < 512; i += 56) {
-      g.fillRect(i, 0, 20, 512);
-    }
-    g.strokeStyle = "#111827";
-    g.lineWidth = 20;
-    g.strokeRect(12, 12, c.width - 24, c.height - 24);
-    g.fillStyle = "#111827";
-    g.beginPath();
-    g.arc(256, 224, 124, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = "#ffffff";
-    g.beginPath();
-    g.arc(256, 224, 110, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = "#ff1744";
-    g.beginPath();
-    g.ellipse(214, 204, 24, 30, 0, 0, Math.PI * 2);
-    g.ellipse(298, 204, 24, 30, 0, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = "#111827";
-    g.beginPath();
-    g.arc(214, 206, 11, 0, Math.PI * 2);
-    g.arc(298, 206, 11, 0, Math.PI * 2);
-    g.fill();
-    g.strokeStyle = "#111827";
-    g.lineWidth = 16;
-    g.lineCap = "round";
-    g.beginPath();
-    g.arc(256, 240, 64, 0.18 * Math.PI, 0.82 * Math.PI);
-    g.stroke();
-    g.fillStyle = "#111827";
-    g.fillRect(32, 382, c.width - 64, 96);
-    g.fillStyle = "#ffea00";
-    g.font = "bold 34px sans-serif";
-    g.textAlign = "center";
-    g.textBaseline = "middle";
-    g.fillText("САНЯ", 256, 414);
-    g.fillStyle = "#ffffff";
-    g.font = "600 20px sans-serif";
-    g.fillText("ЗАГРУЗИТЕ ФОТО", 256, 452);
-  }
-  return c.toDataURL("image/png");
+function createSanyaImageUrl() {
+  return new URL(SANYA_IMAGE_ASSET, document.baseURI).href;
 }
-function createBrightPlaceholderTexture() {
+function createSanyaTexture() {
   const c = document.createElement("canvas");
   c.width = 512;
   c.height = 680;
@@ -1585,11 +1538,24 @@ function createBrightPlaceholderTexture() {
     g.fillText("САНЯ", 256, 556);
     g.fillStyle = "#ffffff";
     g.font = "600 24px sans-serif";
-    g.fillText("ЗАГРУЗИТЕ СВОЁ ФОТО", 256, 600);
+    g.fillText("ПГТ · УРОВЕНЬ 2", 256, 600);
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
+  const image = new window.Image();
+  image.onload = () => {
+    const imageContext = c.getContext("2d");
+    if (!imageContext) {
+      console.error("Could not create Sanya texture canvas context");
+      return;
+    }
+    imageContext.clearRect(0, 0, c.width, c.height);
+    imageContext.drawImage(image, 0, 0, c.width, c.height);
+    tex.needsUpdate = true;
+  };
+  image.onerror = () => console.error(`Could not load built-in Sanya image: ${SANYA_IMAGE_ASSET}`);
+  image.src = createSanyaImageUrl();
   return tex;
 }
 function drawCigaretteButtCanvas(canvas) {
@@ -2096,45 +2062,15 @@ function FallbackComponent() {
   return /* @__PURE__ */ jsx("div", { dir: DIR, lang: LANG, className: "p-5 text-error text-sm font-medium", children: "Произошла ошибка при загрузке 3D-сцены." });
 }
 function createStoneIslandPatchTexture() {
-  const canvas = document.createElement("canvas");
-  canvas.width = 256;
-  canvas.height = 320;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) {
-    throw new Error("Could not create Stone Island patch canvas context");
-  }
-  ctx.fillStyle = "#344237";
-  ctx.fillRect(8, 8, 240, 304);
-  ctx.strokeStyle = "#c8b77a";
-  ctx.lineWidth = 8;
-  ctx.strokeRect(12, 12, 232, 296);
-  ctx.fillStyle = "#e0d19a";
-  ctx.textAlign = "center";
-  ctx.font = "bold 28px Arial";
-  ctx.fillText("STONE ISLAND", 128, 52);
-  ctx.save();
-  ctx.translate(128, 170);
-  ctx.fillStyle = "#e0d19a";
-  ctx.beginPath();
-  for (let point = 0; point < 16; point++) {
-    const angle = point / 16 * Math.PI * 2 - Math.PI / 2;
-    const radius = point % 2 === 0 ? 70 : 23;
-    const x = Math.cos(angle) * radius;
-    const y = Math.sin(angle) * radius;
-    if (point === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  }
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = "#344237";
-  ctx.beginPath();
-  ctx.arc(0, 0, 10, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-  ctx.font = "bold 20px Arial";
-  ctx.fillText("COMPASS BADGE", 128, 278);
-  const texture = new THREE.CanvasTexture(canvas);
+  const texture = new THREE.Texture();
   texture.colorSpace = THREE.SRGBColorSpace;
+  const image = new window.Image();
+  image.onload = () => {
+    texture.image = image;
+    texture.needsUpdate = true;
+  };
+  image.onerror = () => console.error(`Could not load shoulder patch image: ${SHOULDER_PATCH_ASSET}`);
+  image.src = new URL(SHOULDER_PATCH_ASSET, document.baseURI).href;
   return texture;
 }
 function InventoryCharacterPreview() {
@@ -2197,14 +2133,15 @@ function InventoryCharacterPreview() {
       makeBox(0.29, 0.17, 0.39, shoes, side * 0.18, 0.1, 0.07);
     });
     const patch = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.26, 0.32),
+      new THREE.PlaneGeometry(0.24, 0.16),
       new THREE.MeshStandardMaterial({
         map: createStoneIslandPatchTexture(),
         roughness: 0.95,
         side: THREE.DoubleSide
       })
     );
-    patch.position.set(0.22, 1.42, 0.185);
+    patch.position.set(0.41, 1.53, 0.12);
+    patch.rotation.y = 0.12;
     patch.castShadow = true;
     model.add(patch);
     const resize = () => {
@@ -2286,7 +2223,11 @@ function ArenaGameWidget() {
   const [kirikiCount, setKirikiCount] = useState(0);
   const [kioskOpen, setKioskOpen] = useState(false);
   const [nearKiosk, setNearKiosk] = useState(false);
+  const [garageOpen, setGarageOpen] = useState(false);
+  const [nearGarage, setNearGarage] = useState(false);
   const [mopedBought, setMopedBought] = useState(false);
+  const [seladalaStickerOwned, setSeladalaStickerOwned] = useState(false);
+  const [derevenskiyStickerOwned, setDerevenskiyStickerOwned] = useState(false);
   const [ridingMoped, setRidingMoped] = useState(false);
   const [wheelieAngle, setWheelieAngle] = useState(0);
   const [inventoryOpen, setInventoryOpen] = useState(false);
@@ -2319,24 +2260,10 @@ function ArenaGameWidget() {
   const [speedDisplay, setSpeedDisplay] = useState(0);
   const [bhopCombo, setBhopCombo] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [customNextbotDataUrl, setCustomNextbotDataUrl] = useState(
-    null
-  );
-  const [customNextbotName, setCustomNextbotName] = useState("");
   const [placeholderPreviewUrl, setPlaceholderPreviewUrl] = useState("");
-  const [customItemDataUrl, setCustomItemDataUrl] = useState(
-    null
-  );
-  const [customItemName, setCustomItemName] = useState("");
   const [defaultItemPreviewUrl, setDefaultItemPreviewUrl] = useState("");
   const containerRef = useRef(null);
   const canvasRef = useRef(null);
-  const fileInputRef = useRef(null);
-  const itemFileInputRef = useRef(null);
-  const nextbotMatRef = useRef(null);
-  const itemMatRef = useRef(null);
-  const customDataUrlRef = useRef(null);
-  const customItemDataUrlRef = useRef(null);
   const screenRef = useRef("menu");
   const locationRef = useRef("arena");
   const doorOpenRef = useRef(false);
@@ -2449,6 +2376,10 @@ function ArenaGameWidget() {
   const kirikiCountRef = useRef(0);
   const kioskOpenRef = useRef(false);
   const nearKioskRef = useRef(false);
+  const garageOpenRef = useRef(false);
+  const nearGarageRef = useRef(false);
+  const mopedStickerGroupsRef = useRef({ seladala: null, derevenskiy: null });
+  const mopedStickersOwnedRef = useRef({ seladala: false, derevenskiy: false });
   const mopedBoughtRef = useRef(false);
   const ridingMopedRef = useRef(false);
   const inventoryOpenRef = useRef(false);
@@ -3167,6 +3098,16 @@ function ArenaGameWidget() {
     setKioskOpen(false);
     nearKioskRef.current = false;
     setNearKiosk(false);
+    garageOpenRef.current = false;
+    setGarageOpen(false);
+    nearGarageRef.current = false;
+    setNearGarage(false);
+    mopedStickersOwnedRef.current = { seladala: false, derevenskiy: false };
+    setSeladalaStickerOwned(false);
+    setDerevenskiyStickerOwned(false);
+    Object.values(mopedStickerGroupsRef.current).forEach((group) => {
+      if (group) group.visible = false;
+    });
     const startingHryvnia = typeof devButtsOverride === "number" ? DEV_MODE_HRYVNIA : 0;
     hryvniaCountRef.current = startingHryvnia;
     setHryvniaCount(startingHryvnia);
@@ -3295,124 +3236,8 @@ function ArenaGameWidget() {
     }
     setScreen("playing");
   }, [enterPgtLocation, resetArenaSession]);
-  const applyNextbotDataUrlToMaterial = useCallback(
-    (dataUrl, onApplied) => {
-      const img = new window.Image();
-      img.onload = () => {
-        const texture = new THREE.Texture(img);
-        texture.colorSpace = THREE.SRGBColorSpace;
-        texture.minFilter = THREE.LinearFilter;
-        texture.magFilter = THREE.LinearFilter;
-        texture.generateMipmaps = false;
-        texture.needsUpdate = true;
-        const mat = nextbotMatRef.current;
-        if (mat) {
-          if (mat.map) {
-            mat.map.dispose();
-          }
-          mat.map = texture;
-          mat.needsUpdate = true;
-        }
-        onApplied?.();
-      };
-      img.src = dataUrl;
-    },
-    []
-  );
-  const handleNextbotFileChange = useCallback(
-    (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        const result = reader.result;
-        if (typeof result !== "string") return;
-        customDataUrlRef.current = result;
-        setCustomNextbotDataUrl(result);
-        setCustomNextbotName(file.name);
-        applyNextbotDataUrlToMaterial(result);
-      };
-      reader.readAsDataURL(file);
-      e.target.value = "";
-    },
-    [applyNextbotDataUrlToMaterial]
-  );
-  const handleResetNextbotImage = useCallback(() => {
-    customDataUrlRef.current = null;
-    setCustomNextbotDataUrl(null);
-    setCustomNextbotName("");
-    const mat = nextbotMatRef.current;
-    if (mat) {
-      if (mat.map) {
-        mat.map.dispose();
-      }
-      mat.map = createBrightPlaceholderTexture();
-      mat.needsUpdate = true;
-    }
-  }, []);
-  const triggerNextbotFilePicker = useCallback(() => {
-    fileInputRef.current?.click();
-  }, []);
-  const applyItemDataUrlToMaterial = useCallback(
-    (dataUrl, onApplied) => {
-      const img = new window.Image();
-      img.onload = () => {
-        const texture = new THREE.Texture(img);
-        texture.colorSpace = THREE.SRGBColorSpace;
-        texture.minFilter = THREE.LinearFilter;
-        texture.magFilter = THREE.LinearFilter;
-        texture.generateMipmaps = false;
-        texture.needsUpdate = true;
-        const mat = itemMatRef.current;
-        if (mat) {
-          if (mat.map) {
-            mat.map.dispose();
-          }
-          mat.map = texture;
-          mat.needsUpdate = true;
-        }
-        onApplied?.();
-      };
-      img.src = dataUrl;
-    },
-    []
-  );
-  const handleItemFileChange = useCallback(
-    (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        const result = reader.result;
-        if (typeof result !== "string") return;
-        customItemDataUrlRef.current = result;
-        setCustomItemDataUrl(result);
-        setCustomItemName(file.name);
-        applyItemDataUrlToMaterial(result);
-      };
-      reader.readAsDataURL(file);
-      e.target.value = "";
-    },
-    [applyItemDataUrlToMaterial]
-  );
-  const handleResetItemImage = useCallback(() => {
-    customItemDataUrlRef.current = null;
-    setCustomItemDataUrl(null);
-    setCustomItemName("");
-    const mat = itemMatRef.current;
-    if (mat) {
-      if (mat.map) {
-        mat.map.dispose();
-      }
-      mat.map = createDefaultCigaretteButtTexture();
-      mat.needsUpdate = true;
-    }
-  }, []);
-  const triggerItemFilePicker = useCallback(() => {
-    itemFileInputRef.current?.click();
-  }, []);
   useEffect(() => {
-    setPlaceholderPreviewUrl(createBrightPlaceholderDataUrl());
+    setPlaceholderPreviewUrl(createSanyaImageUrl());
     setDefaultItemPreviewUrl(createDefaultCigaretteButtDataUrl());
   }, []);
   useEffect(() => {
@@ -3440,6 +3265,11 @@ function ArenaGameWidget() {
       emissive: 16347926,
       emissiveIntensity: 0.45,
       roughness: 0.7
+    });
+    const grandmaPieGeometry = new THREE.CylinderGeometry(0.22, 0.22, 0.12, 10);
+    const grandmaPieMaterial = new THREE.MeshStandardMaterial({
+      color: 13485732,
+      roughness: 0.78
     });
     const hemiLight = new THREE.HemisphereLight(16777215, 9348286, 1.3);
     hemiLight.position.set(0, 45, 0);
@@ -4050,10 +3880,6 @@ function ArenaGameWidget() {
       transparent: true,
       alphaTest: 0.08
     });
-    itemMatRef.current = itemMat;
-    if (customItemDataUrlRef.current) {
-      applyItemDataUrlToMaterial(customItemDataUrlRef.current);
-    }
     const ringGeo = new THREE.RingGeometry(0.45, 0.65, 24);
     const ringMat = new THREE.MeshBasicMaterial({
       color: 15357964,
@@ -5400,7 +5226,7 @@ function ArenaGameWidget() {
       sg.fillText("ЛАРЁК У ДЯДИ ВОВАНА", 256, 44);
       sg.fillStyle = "#38bdf8";
       sg.font = "bold 28px sans-serif";
-      sg.fillText("ГАЗЯВА · КИРИКИ ЗА ОКУРКИ", 256, 92);
+      sg.fillText("ГАЗЯВА · КИРИКИ ЗА ГРН", 256, 92);
     }
     const signTex = new THREE.CanvasTexture(signCanvas);
     signTex.colorSpace = THREE.SRGBColorSpace;
@@ -5448,6 +5274,121 @@ function ArenaGameWidget() {
       d: 3.5
     });
     pgtGroup.add(kioskGroup);
+    const mopedGarageGroup = new THREE.Group();
+    mopedGarageGroup.position.set(MOPED_GARAGE_X, 0, MOPED_GARAGE_Z);
+    const garageWallMat = new THREE.MeshStandardMaterial({
+      color: 10105874,
+      roughness: 0.88
+    });
+    const garageRoof = new THREE.Mesh(
+      new THREE.BoxGeometry(6.1, 0.24, 5.1),
+      metalGarageMat
+    );
+    garageRoof.position.set(0, 3.18, -0.05);
+    garageRoof.castShadow = true;
+    garageRoof.receiveShadow = true;
+    mopedGarageGroup.add(garageRoof);
+    const garageBackWall = new THREE.Mesh(
+      new THREE.BoxGeometry(5.8, 3.1, 0.26),
+      brickGarageMat
+    );
+    garageBackWall.position.set(0, 1.55, -2.35);
+    garageBackWall.castShadow = true;
+    garageBackWall.receiveShadow = true;
+    mopedGarageGroup.add(garageBackWall);
+    [-2.8, 2.8].forEach((side) => {
+      const sideWall = new THREE.Mesh(
+        new THREE.BoxGeometry(0.26, 3.1, 4.7),
+        garageWallMat
+      );
+      sideWall.position.set(side, 1.55, -0.05);
+      sideWall.castShadow = true;
+      sideWall.receiveShadow = true;
+      mopedGarageGroup.add(sideWall);
+      const frontPost = new THREE.Mesh(
+        new THREE.BoxGeometry(0.28, 3.1, 0.28),
+        metalGarageMat
+      );
+      frontPost.position.set(side, 1.55, 2.25);
+      frontPost.castShadow = true;
+      mopedGarageGroup.add(frontPost);
+    });
+    const garageFrontBeam = new THREE.Mesh(
+      new THREE.BoxGeometry(5.7, 0.3, 0.32),
+      metalGarageMat
+    );
+    garageFrontBeam.position.set(0, 3.02, 2.25);
+    mopedGarageGroup.add(garageFrontBeam);
+    [
+      { x: MOPED_GARAGE_X, z: MOPED_GARAGE_Z - 2.35, w: 5.8, d: 0.3 },
+      { x: MOPED_GARAGE_X - 2.8, z: MOPED_GARAGE_Z - 0.05, w: 0.3, d: 4.7 },
+      { x: MOPED_GARAGE_X + 2.8, z: MOPED_GARAGE_Z - 0.05, w: 0.3, d: 4.7 },
+      { x: MOPED_GARAGE_X - 2.8, z: MOPED_GARAGE_Z + 2.25, w: 0.3, d: 0.3 },
+      { x: MOPED_GARAGE_X + 2.8, z: MOPED_GARAGE_Z + 2.25, w: 0.3, d: 0.3 }
+    ].forEach((wall) => {
+      pgtObstacles.push({
+        x: wall.x,
+        y: 1.55,
+        z: wall.z,
+        w: wall.w,
+        h: 3.1,
+        d: wall.d
+      });
+    });
+    const garageBench = new THREE.Mesh(
+      new THREE.BoxGeometry(1.6, 0.18, 0.65),
+      benchWoodMat
+    );
+    garageBench.position.set(-1.6, 0.85, -1.5);
+    garageBench.castShadow = true;
+    mopedGarageGroup.add(garageBench);
+    const garageMechanic = buildGopnikCharacter(0x514b3d, 0x9ca3af, 0x9ca3af, false);
+    garageMechanic.mesh.position.set(1.65, 0, -0.55);
+    const mechanicGray = new THREE.MeshStandardMaterial({
+      color: 0x9ca3af,
+      roughness: 0.88
+    });
+    const mechanicBeard = new THREE.Mesh(
+      new THREE.BoxGeometry(0.25, 0.2, 0.12),
+      mechanicGray
+    );
+    mechanicBeard.position.set(0, 1.62, 0.19);
+    garageMechanic.mesh.add(mechanicBeard);
+    const mechanicMustache = new THREE.Mesh(
+      new THREE.BoxGeometry(0.28, 0.07, 0.1),
+      mechanicGray
+    );
+    mechanicMustache.position.set(0, 1.72, 0.2);
+    garageMechanic.mesh.add(mechanicMustache);
+    mopedGarageGroup.add(garageMechanic.mesh);
+    const garageSignCanvas = document.createElement("canvas");
+    garageSignCanvas.width = 512;
+    garageSignCanvas.height = 112;
+    const garageSignContext = garageSignCanvas.getContext("2d");
+    if (garageSignContext) {
+      garageSignContext.fillStyle = "#1f2937";
+      garageSignContext.fillRect(0, 0, 512, 112);
+      garageSignContext.strokeStyle = "#facc15";
+      garageSignContext.lineWidth = 8;
+      garageSignContext.strokeRect(6, 6, 500, 100);
+      garageSignContext.fillStyle = "#fef3c7";
+      garageSignContext.font = "bold 34px sans-serif";
+      garageSignContext.textAlign = "center";
+      garageSignContext.textBaseline = "middle";
+      garageSignContext.fillText("ГАРАЖ ДЕДА ПЕТРОВИЧА", 256, 56);
+    }
+    const garageSignTex = new THREE.CanvasTexture(garageSignCanvas);
+    garageSignTex.colorSpace = THREE.SRGBColorSpace;
+    const garageSign = new THREE.Mesh(
+      new THREE.BoxGeometry(4.5, 0.75, 0.12),
+      new THREE.MeshBasicMaterial({ map: garageSignTex })
+    );
+    garageSign.position.set(0, 3.62, 2.3);
+    mopedGarageGroup.add(garageSign);
+    const garageLamp = new THREE.PointLight(16766720, 1.1, 7);
+    garageLamp.position.set(0, 2.65, 1.2);
+    mopedGarageGroup.add(garageLamp);
+    pgtGroup.add(mopedGarageGroup);
     const pgtButtCoords = [
       [trashSiteX - 4.4, 1.15, trashSiteZ - 1.2],
       [trashSiteX - 3.2, 1.15, trashSiteZ - 2.9],
@@ -5984,6 +5925,49 @@ function ArenaGameWidget() {
     fuelTank.position.set(0, 0.56, 0.86);
     fuelTank.castShadow = true;
     wheeliePivot.add(fuelTank);
+    const makeMopedStickerMaterial = (label, background, foreground) => {
+      const stickerCanvas = document.createElement("canvas");
+      stickerCanvas.width = 512;
+      stickerCanvas.height = 192;
+      const stickerContext = stickerCanvas.getContext("2d");
+      if (stickerContext) {
+        stickerContext.fillStyle = background;
+        stickerContext.fillRect(0, 0, 512, 192);
+        stickerContext.strokeStyle = foreground;
+        stickerContext.lineWidth = 12;
+        stickerContext.strokeRect(8, 8, 496, 176);
+        stickerContext.fillStyle = foreground;
+        stickerContext.font = label === "ДЕРЕВЕНСКИЙ ДВИЖ" ? "bold 34px sans-serif" : "bold 48px sans-serif";
+        stickerContext.textAlign = "center";
+        stickerContext.textBaseline = "middle";
+        stickerContext.fillText(label, 256, 96, 460);
+      }
+      const stickerTexture = new THREE.CanvasTexture(stickerCanvas);
+      stickerTexture.colorSpace = THREE.SRGBColorSpace;
+      return new THREE.MeshBasicMaterial({
+        map: stickerTexture,
+        side: THREE.DoubleSide
+      });
+    };
+    const mopedStickerGeometry = new THREE.PlaneGeometry(0.48, 0.18);
+    const seladalaStickerMaterial = makeMopedStickerMaterial("СЕЛА-ДАЛА", "#facc15", "#1f2937");
+    const derevenskiyStickerMaterial = makeMopedStickerMaterial("ДЕРЕВЕНСКИЙ ДВИЖ", "#7f1d1d", "#fef3c7");
+    const makeMopedStickerGroup = (material) => {
+      const stickerGroup = new THREE.Group();
+      [-1, 1].forEach((side) => {
+        const sticker = new THREE.Mesh(mopedStickerGeometry, material);
+        sticker.position.set(side * 0.17, 0.56, 0.86);
+        sticker.rotation.y = side * Math.PI / 2;
+        stickerGroup.add(sticker);
+      });
+      stickerGroup.visible = false;
+      wheeliePivot.add(stickerGroup);
+      return stickerGroup;
+    };
+    mopedStickerGroupsRef.current = {
+      seladala: makeMopedStickerGroup(seladalaStickerMaterial),
+      derevenskiy: makeMopedStickerGroup(derevenskiyStickerMaterial)
+    };
     const longSeat = new THREE.Mesh(
       new THREE.BoxGeometry(0.3, 0.16, 0.72),
       seatLeatherMat
@@ -6103,14 +6087,15 @@ function ArenaGameWidget() {
     watchFace.position.set(0.39, 0.94, 0.98);
     riderGroup.add(watchFace);
     const riderStonePatch = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.26, 0.3),
+      new THREE.PlaneGeometry(0.24, 0.16),
       new THREE.MeshStandardMaterial({
         map: createStoneIslandPatchTexture(),
         roughness: 0.95,
         side: THREE.DoubleSide
       })
     );
-    riderStonePatch.position.set(0.17, 1.34, 0.08);
+    riderStonePatch.position.set(0.31, 1.36, 0.34);
+    riderStonePatch.rotation.set(-0.2, 0.12, 0);
     riderGroup.add(riderStonePatch);
     riderGroup.visible = false;
     wheeliePivot.add(riderGroup);
@@ -6161,14 +6146,10 @@ function ArenaGameWidget() {
     rampsRef.current = arenaRampsRef.current;
     const nextbotGeo = new THREE.PlaneGeometry(NEXTBOT_WIDTH, NEXTBOT_HEIGHT);
     const nextbotMat = new THREE.MeshBasicMaterial({
-      map: createBrightPlaceholderTexture(),
+      map: createSanyaTexture(),
       side: THREE.DoubleSide,
       transparent: false
     });
-    nextbotMatRef.current = nextbotMat;
-    if (customDataUrlRef.current) {
-      applyNextbotDataUrlToMaterial(customDataUrlRef.current);
-    }
     const safeInitialSpawn = findSafeNextbotSpawn(
       playerRef.current.x,
       playerRef.current.z,
@@ -6335,6 +6316,19 @@ function ArenaGameWidget() {
           }
           return;
         }
+        if (nearGarageRef.current) {
+          if (gopniksRef.current.state === "chasing" || gopniksRef.current.state === "hiding") {
+            setSubtitleText("Сначала оторвитесь от погони пацанов в подъезде!");
+            return;
+          }
+          const nextGarage = !garageOpenRef.current;
+          garageOpenRef.current = nextGarage;
+          setGarageOpen(nextGarage);
+          if (nextGarage) {
+            dragLookRef.current.active = false;
+          }
+          return;
+        }
       if (nearKioskRef.current) {
         if (gopniksRef.current.state === "chasing" || gopniksRef.current.state === "hiding") {
           setSubtitleText("Сначала оторвитесь от погони пацанов в подъезде!");
@@ -6382,7 +6376,7 @@ function ArenaGameWidget() {
           speakNextbotPhrase(friendShout);
           return;
         } else {
-          const needKhrumka = "Без подгона к столу не подходи! Возьми газяву или кирики в ларьке за окурки.";
+          const needKhrumka = "Без подгона к столу не подходи! Возьми газяву или кирики в ларьке за гривны.";
           setSubtitleText(`Ровные пацаны: «${needKhrumka}»`);
           speakNextbotPhrase(needKhrumka);
           return;
@@ -6516,6 +6510,10 @@ function ArenaGameWidget() {
             kioskOpenRef.current = false;
             setKioskOpen(false);
           }
+          if (garageOpenRef.current) {
+            garageOpenRef.current = false;
+            setGarageOpen(false);
+          }
           const nextOpen = !inventoryOpenRef.current;
           inventoryOpenRef.current = nextOpen;
           setInventoryOpen(nextOpen);
@@ -6531,6 +6529,14 @@ function ArenaGameWidget() {
           e.preventDefault();
           kioskOpenRef.current = false;
           setKioskOpen(false);
+        }
+        return;
+      }
+      if (garageOpenRef.current) {
+        if (e.code === "Escape" || e.code === "KeyE") {
+          e.preventDefault();
+          garageOpenRef.current = false;
+          setGarageOpen(false);
         }
         return;
       }
@@ -6893,6 +6899,16 @@ function ArenaGameWidget() {
               setKioskOpen(false);
             }
           }
+          const dGarage = Math.hypot(p.x - MOPED_GARAGE_X, p.z - MOPED_GARAGE_Z);
+          const isNearGarage = dGarage < 4.3;
+          if (nearGarageRef.current !== isNearGarage) {
+            nearGarageRef.current = isNearGarage;
+            setNearGarage(isNearGarage);
+            if (!isNearGarage && garageOpenRef.current) {
+              garageOpenRef.current = false;
+              setGarageOpen(false);
+            }
+          }
           const dDealer = Math.hypot(p.x - MOPED_DEALER_X, p.z - MOPED_DEALER_Z);
           const isNearD = dDealer < 3.2;
           if (nearMopedDealerRef.current !== isNearD) {
@@ -7122,66 +7138,77 @@ function ArenaGameWidget() {
             }
           }
         }
-        if (locationRef.current === "pgt" && grandmaBossRef.current.active) {
+        if (locationRef.current === "pgt") {
           const boss = grandmaBossRef.current;
-          if (grandmaMeshRef.current) {
-            grandmaMeshRef.current.lookAt(p.x, 0, p.z);
-          }
-          boss.pieTimer -= dt;
-          if (boss.pieTimer <= 0) {
-            const pieMat = new THREE.MeshStandardMaterial({
-              color: 13485732,
-              roughness: 0.78
-            });
-            const pie = new THREE.Mesh(
-              new THREE.CylinderGeometry(0.22, 0.22, 0.12, 10),
-              pieMat
-            );
-            pie.rotation.z = Math.PI / 2;
-            const gx = 16;
-            const gz = 15;
-            pie.position.set(gx, 1.25, gz);
-            pgtGroup.add(pie);
-            const dx = p.x - gx;
-            const dz = p.z - gz;
-            const len = Math.hypot(dx, dz) || 1;
-            const speed = boss.stage === 1 ? 8.5 : 11;
-            grandmaPiesRef.current.push({
-              mesh: pie,
-              x: gx,
-              y: 1.25,
-              z: gz,
-              vx: dx / len * speed,
-              vy: 3.2,
-              vz: dz / len * speed,
-              age: 0
-            });
-            boss.pieTimer = boss.stage === 1 ? 1.15 : 0.72;
+          if (boss.active) {
+            if (grandmaMeshRef.current) {
+              grandmaMeshRef.current.lookAt(p.x, 0, p.z);
+            }
+            boss.pieTimer -= dt;
+            if (boss.pieTimer <= 0) {
+              if (grandmaPiesRef.current.length >= 20) {
+                const oldestPie = grandmaPiesRef.current.shift();
+                oldestPie.mesh.removeFromParent();
+              }
+              const pie = new THREE.Mesh(grandmaPieGeometry, grandmaPieMaterial);
+              const gx = 16;
+              const gz = 15;
+              pie.position.set(gx, 1.25, gz);
+              pgtGroup.add(pie);
+              const dx = p.x - gx;
+              const dz = p.z - gz;
+              const len = Math.hypot(dx, dz) || 1;
+              const speed = boss.stage === 1 ? 16 : 19;
+              grandmaPiesRef.current.push({
+                mesh: pie,
+                x: gx,
+                y: 1.25,
+                z: gz,
+                vx: dx / len * speed,
+                vy: 3.2,
+                vz: dz / len * speed,
+                age: 0,
+                settled: false
+              });
+              boss.pieTimer = boss.stage === 1 ? 1.15 : 0.72;
+            }
           }
           for (let i = grandmaPiesRef.current.length - 1; i >= 0; i--) {
             const pie = grandmaPiesRef.current[i];
             pie.age += dt;
-            pie.vy -= GRAVITY * 0.55 * dt;
-            pie.x += pie.vx * dt;
-            pie.y += pie.vy * dt;
-            pie.z += pie.vz * dt;
-            pie.mesh.position.set(pie.x, pie.y, pie.z);
-            pie.mesh.rotation.x += 8 * dt;
-            pie.mesh.rotation.z += 5 * dt;
-            if (Math.hypot(pie.x - p.x, pie.z - p.z) < 0.72 && pie.y < p.y + 1.2) {
-              p.vx = pie.vx * 0.9;
-              p.vz = pie.vz * 0.9;
-              setSubtitleText("Бабушка попала пирожком!");
+            if (pie.age >= 5) {
               pie.mesh.removeFromParent();
               grandmaPiesRef.current.splice(i, 1);
               continue;
             }
-            if (pie.age > 5 || pie.y < 0.05) {
-              pie.mesh.removeFromParent();
-              grandmaPiesRef.current.splice(i, 1);
+            if (!pie.settled) {
+              pie.vy -= GRAVITY * 0.55 * dt;
+              pie.x += pie.vx * dt;
+              pie.y += pie.vy * dt;
+              pie.z += pie.vz * dt;
+              if (Math.hypot(pie.x - p.x, pie.z - p.z) < 0.72 && pie.y < p.y + 1.2) {
+                p.vx = pie.vx * 0.9;
+                p.vz = pie.vz * 0.9;
+                setSubtitleText("Бабушка попала пирожком!");
+                pie.mesh.removeFromParent();
+                grandmaPiesRef.current.splice(i, 1);
+                continue;
+              }
+              if (pie.y <= 0.12) {
+                pie.y = 0.12;
+                pie.vx = 0;
+                pie.vy = 0;
+                pie.vz = 0;
+                pie.settled = true;
+                pie.mesh.rotation.set(0, pie.mesh.rotation.y, 0);
+              } else {
+                pie.mesh.rotation.x += 8 * dt;
+                pie.mesh.rotation.z += 5 * dt;
+              }
+              pie.mesh.position.set(pie.x, pie.y, pie.z);
             }
           }
-          if (boss.stage >= 2 && grandsonMeshRef.current) {
+          if (boss.active && boss.stage >= 2 && grandsonMeshRef.current) {
             grandsonMeshRef.current.visible = true;
             const dx = p.x - boss.grandX;
             const dz = p.z - boss.grandZ;
@@ -8000,15 +8027,20 @@ function ArenaGameWidget() {
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
       window.removeEventListener("pointercancel", onPointerUp);
-      nextbotMatRef.current = null;
-      itemMatRef.current = null;
       thrownButtGeometry.dispose();
       thrownButtMaterial.dispose();
+      grandmaPieGeometry.dispose();
+      grandmaPieMaterial.dispose();
+      garageSignTex.dispose();
+      mopedStickerGeometry.dispose();
+      seladalaStickerMaterial.map.dispose();
+      seladalaStickerMaterial.dispose();
+      derevenskiyStickerMaterial.map.dispose();
+      derevenskiyStickerMaterial.dispose();
+      mopedStickerGroupsRef.current = { seladala: null, derevenskiy: null };
       renderer.dispose();
     };
   }, [
-    applyItemDataUrlToMaterial,
-    applyNextbotDataUrlToMaterial,
     enterPgtLocation,
     playCaughtTone,
     playDoorTone,
@@ -8022,16 +8054,16 @@ function ArenaGameWidget() {
     speakNextbotPhrase
   ]);
   const handleBuyGazyava = useCallback(() => {
-    if (playerRef.current.collected < GAZYAVA_PRICE) {
-      const needMore = GAZYAVA_PRICE - playerRef.current.collected;
+    if (hryvniaCountRef.current < GAZYAVA_PRICE_HRYVNIA) {
+      const needMore = GAZYAVA_PRICE_HRYVNIA - hryvniaCountRef.current;
       setSubtitleText(
-        `Продавец в ларьке: «За газяву надо ${GAZYAVA_PRICE} окурков! Не хватает ещё ${needMore} шт.»`
+        `Продавец в ларьке: «За газяву надо ${GAZYAVA_PRICE_HRYVNIA} грн! Не хватает ещё ${needMore} грн.»`
       );
       return;
     }
-    playerRef.current.collected -= GAZYAVA_PRICE;
+    hryvniaCountRef.current -= GAZYAVA_PRICE_HRYVNIA;
+    setHryvniaCount(hryvniaCountRef.current);
     playerRef.current.score += 350;
-    setCollectedCount(playerRef.current.collected);
     setScore(playerRef.current.score);
     gazyavaCountRef.current += 1;
     setGazyavaCount(gazyavaCountRef.current);
@@ -8041,16 +8073,16 @@ function ArenaGameWidget() {
     speakNextbotPhrase(line);
   }, [playPickupTone, speakNextbotPhrase]);
   const handleBuyKiriki = useCallback(() => {
-    if (playerRef.current.collected < KIRIKI_PRICE) {
-      const needMore = KIRIKI_PRICE - playerRef.current.collected;
+    if (hryvniaCountRef.current < KIRIKI_PRICE_HRYVNIA) {
+      const needMore = KIRIKI_PRICE_HRYVNIA - hryvniaCountRef.current;
       setSubtitleText(
-        `Продавец в ларьке: «За кирики надо ${KIRIKI_PRICE} окурков! Дособирай ещё ${needMore} шт.»`
+        `Продавец в ларьке: «За кирики надо ${KIRIKI_PRICE_HRYVNIA} грн! Не хватает ещё ${needMore} грн.»`
       );
       return;
     }
-    playerRef.current.collected -= KIRIKI_PRICE;
+    hryvniaCountRef.current -= KIRIKI_PRICE_HRYVNIA;
+    setHryvniaCount(hryvniaCountRef.current);
     playerRef.current.score += 420;
-    setCollectedCount(playerRef.current.collected);
     setScore(playerRef.current.score);
     kirikiCountRef.current += 1;
     setKirikiCount(kirikiCountRef.current);
@@ -8059,6 +8091,37 @@ function ArenaGameWidget() {
     setSubtitleText(`Продавец в ларьке: «${line}»`);
     speakNextbotPhrase(line);
   }, [playPickupTone, speakNextbotPhrase]);
+  const handleBuyMopedSticker = useCallback((stickerKey) => {
+    const isSeladala = stickerKey === "seladala";
+    const stickerName = isSeladala ? "Села-дала" : "Деревенский движ";
+    const stickerPrice = isSeladala
+      ? MOPED_STICKER_SELA_DALA_PRICE
+      : MOPED_STICKER_DEREVENSKIY_DVIZH_PRICE;
+    if (!mopedBoughtRef.current) {
+      setSubtitleText("Сначала купи мопед у пацана возле гаражей.");
+      return;
+    }
+    if (mopedStickersOwnedRef.current[stickerKey]) {
+      setSubtitleText(`Наклейка «${stickerName}» уже установлена.`);
+      return;
+    }
+    if (hryvniaCountRef.current < stickerPrice) {
+      setSubtitleText(`Не хватает ${stickerPrice - hryvniaCountRef.current} грн на наклейку «${stickerName}».`);
+      return;
+    }
+    hryvniaCountRef.current -= stickerPrice;
+    setHryvniaCount(hryvniaCountRef.current);
+    mopedStickersOwnedRef.current[stickerKey] = true;
+    const stickerGroup = mopedStickerGroupsRef.current[stickerKey];
+    if (stickerGroup) stickerGroup.visible = true;
+    if (isSeladala) {
+      setSeladalaStickerOwned(true);
+    } else {
+      setDerevenskiyStickerOwned(true);
+    }
+    setSubtitleText(`Дед Петрович наклеил «${stickerName}» на мопед!`);
+    playPickupTone(15);
+  }, [playPickupTone]);
   const handleUseGazyava = useCallback(() => {
     if (gazyavaCountRef.current <= 0) return;
     gazyavaCountRef.current -= 1;
@@ -8152,28 +8215,6 @@ function ArenaGameWidget() {
       children: [
         /* @__PURE__ */ jsxs("div", { className: "relative w-full flex-1 min-h-[300px] border-b border-border overflow-hidden", children: [
           /* @__PURE__ */ jsx(
-            Input,
-            {
-              ref: fileInputRef,
-              type: "file",
-              accept: "image/*",
-              "aria-label": "Выбрать изображение для Сани",
-              onChange: handleNextbotFileChange,
-              className: "hidden"
-            }
-          ),
-          /* @__PURE__ */ jsx(
-            Input,
-            {
-              ref: itemFileInputRef,
-              type: "file",
-              accept: "image/*",
-              "aria-label": "Выбрать изображение для окурков",
-              onChange: handleItemFileChange,
-              className: "hidden"
-            }
-          ),
-          /* @__PURE__ */ jsx(
             "canvas",
             {
               ref: canvasRef,
@@ -8255,7 +8296,7 @@ function ArenaGameWidget() {
                 /* @__PURE__ */ jsx("span", { className: "text-[11px] text-muted-foreground leading-tight", children: gopnikState === "chasing" ? "Забегите внутрь открытого подъезда — железная дверь захлопнется за вами" : gopnikState === "hiding" ? "Не выходите наружу, пока пацаны не потеряют вас" : gopnikState === "allies_hunting" ? "Ведите пацанов к компании длинноволосых нефоров у северо-восточной хрущёвки" : ridingMoped ? "Разгонитесь и влетайте в стол пацанов за гаражами или жмите Shift для вилли" : iso(
                   `G${buttEquipped ? " / ЛКМ" : ""} — кинуть окурок · Tab — инвентарь · Купить хрумку (${fmt(KHRUMKA_PRICE, 0)}) или мопед (${fmt(MOPED_PRICE, 0)})`
                 ) }),
-                (nearKiosk || nearPolyana || nearMopedDealer || nearMoped || nearHomeless || nearPorchDoor || nearGrandma || nearPigeonZone >= 0 || ridingMoped) && /* @__PURE__ */ jsx(Badge, { variant: "default", className: "mt-0.5 w-fit", children: nearKiosk ? "Нажмите [E] · Ларёк: купить газяву и кирики за окурки" : nearPolyana && gopnikState === "feasting" ? khrumkaBought || gazyavaCount > 0 || kirikiCount > 0 ? "Нажмите [E] · Угостить пацанов и подружиться!" : "Нужна газява/кирики из ларька (или снесите стол на мопеде!)" : nearPigeonZone >= 0 ? "Нажмите [E] · Покормить голубей" : nearGrandma ? "Нажмите [E] · Поговорить с бабушкой Артема" : ridingMoped ? "Нажмите [E] · Слезть с мопеда" : nearMoped && mopedBought ? "Нажмите [E] · Сесть на мопед" : nearMopedDealer && !mopedBought ? iso(
+                (nearKiosk || nearGarage || nearPolyana || nearMopedDealer || nearMoped || nearHomeless || nearPorchDoor || nearGrandma || nearPigeonZone >= 0 || ridingMoped) && /* @__PURE__ */ jsx(Badge, { variant: "default", className: "mt-0.5 w-fit", children: nearKiosk ? "Нажмите [E] · Ларёк: купить газяву и кирики за гривны" : nearGarage ? "Нажмите [E] · Гараж деда Петровича: наклейки на мопед" : nearPolyana && gopnikState === "feasting" ? khrumkaBought || gazyavaCount > 0 || kirikiCount > 0 ? "Нажмите [E] · Угостить пацанов и подружиться!" : "Нужна газява/кирики из ларька (или снесите стол на мопеде!)" : nearPigeonZone >= 0 ? "Нажмите [E] · Покормить голубей" : nearGrandma ? "Нажмите [E] · Поговорить с бабушкой Артема" : ridingMoped ? "Нажмите [E] · Слезть с мопеда" : nearMoped && mopedBought ? "Нажмите [E] · Сесть на мопед" : nearMopedDealer && !mopedBought ? iso(
                   `Нажмите [E] · Купить мопед (${fmt(MOPED_PRICE, 0)} окурков)`
                 ) : nearHomeless && !khrumkaBought ? iso(
                   `Нажмите [E] · Купить хрумку (${fmt(KHRUMKA_PRICE, 0)} окурков)`
@@ -8350,8 +8391,12 @@ function ArenaGameWidget() {
               )
             ] }),
             /* @__PURE__ */ jsxs("div", { className: "flex items-center justify-between px-3 py-2 rounded-lg border border-border bg-muted/40 text-xs", children: [
-              /* @__PURE__ */ jsx("span", { className: "text-muted-foreground font-medium", children: "Ваши окурки в кармане:" }),
-              /* @__PURE__ */ jsx(Badge, { variant: "default", children: iso(`${fmt(collectedCount, 0)} шт.`) })
+              /* @__PURE__ */ jsx("span", { className: "text-muted-foreground font-medium", children: "Баланс:" }),
+              /* @__PURE__ */ jsx(Badge, { variant: "default", children: iso(`₴ ${fmt(hryvniaCount, 0)}`) })
+            ] }),
+            /* @__PURE__ */ jsxs("div", { className: "flex items-center justify-between px-3 py-2 rounded-lg border border-border bg-muted/40 text-xs", children: [
+              /* @__PURE__ */ jsx("span", { className: "text-muted-foreground font-medium", children: "Окурки (не валюта):" }),
+              /* @__PURE__ */ jsx(Badge, { variant: "secondary", children: iso(`${fmt(collectedCount, 0)} шт.`) })
             ] }),
             /* @__PURE__ */ jsxs("div", { className: "grid grid-cols-2 gap-2.5", children: [
               /* @__PURE__ */ jsxs("div", { className: "flex flex-col justify-between gap-2 p-3 rounded-lg border border-border bg-muted/40", children: [
@@ -8368,10 +8413,10 @@ function ArenaGameWidget() {
                   {
                     variant: "default",
                     size: "sm",
-                    disabled: collectedCount < GAZYAVA_PRICE,
+                    disabled: hryvniaCount < GAZYAVA_PRICE_HRYVNIA,
                     onClick: handleBuyGazyava,
                     className: "w-full",
-                    children: iso(`Купить · ${fmt(GAZYAVA_PRICE, 0)} ок.`)
+                    children: iso(`Купить · ${fmt(GAZYAVA_PRICE_HRYVNIA, 0)} грн`)
                   }
                 )
               ] }),
@@ -8389,15 +8434,15 @@ function ArenaGameWidget() {
                   {
                     variant: "default",
                     size: "sm",
-                    disabled: collectedCount < KIRIKI_PRICE,
+                    disabled: hryvniaCount < KIRIKI_PRICE_HRYVNIA,
                     onClick: handleBuyKiriki,
                     className: "w-full",
-                    children: iso(`Купить · ${fmt(KIRIKI_PRICE, 0)} ок.`)
+                    children: iso(`Купить · ${fmt(KIRIKI_PRICE_HRYVNIA, 0)} грн`)
                   }
                 )
               ] })
             ] }),
-            /* @__PURE__ */ jsx("p", { className: "text-xs text-muted-foreground", children: "Купленные газява и кирики попадают в ваш инвентарь (клавиша Tab). Их можно выпить/съесть для ускорения или угостить ровных пацанов на поляне за гаражами." }),
+            /* @__PURE__ */ jsx("p", { className: "text-xs text-muted-foreground", children: "Газява и кирики покупаются за гривны, а не за окурки. Покупки попадают в инвентарь (Tab): их можно использовать для ускорения или отдать пацанам за гаражами." }),
             /* @__PURE__ */ jsx(
               Button,
               {
@@ -8410,6 +8455,75 @@ function ArenaGameWidget() {
                 children: iso("Закрыть витрину (E)")
               }
             )
+          ] }) }),
+          screen === "playing" && garageOpen && !roundDone && !caughtByNextbot && /* @__PURE__ */ jsx("div", { className: "absolute inset-0 z-20 flex items-center justify-center p-4 bg-background/65 backdrop-blur-[2px]", children: /* @__PURE__ */ jsxs("div", { className: "w-full max-w-md bg-card border border-border rounded-xl p-5 flex flex-col gap-3.5 max-h-full overflow-y-auto", children: [
+            /* @__PURE__ */ jsxs("div", { className: "flex items-center justify-between gap-2", children: [
+              /* @__PURE__ */ jsxs("span", { className: "text-lg font-medium text-foreground flex items-center gap-1.5", children: [
+                /* @__PURE__ */ jsx("span", { className: "material-icons !text-xl text-primary", children: "build" }),
+                "Гараж деда Петровича"
+              ] }),
+              /* @__PURE__ */ jsx(Button, {
+                variant: "ghost",
+                size: "icon",
+                "aria-label": "Закрыть гараж",
+                onClick: () => {
+                  garageOpenRef.current = false;
+                  setGarageOpen(false);
+                },
+                children: /* @__PURE__ */ jsx("span", { className: "material-icons !text-base", children: "close" })
+              })
+            ] }),
+            /* @__PURE__ */ jsx("p", { className: "text-xs text-muted-foreground", children: "Дед Петрович клеит наклейки на твой мопед. Сначала купи мопед, затем выбери стиль." }),
+            /* @__PURE__ */ jsxs("div", { className: "flex items-center justify-between px-3 py-2 rounded-lg border border-border bg-muted/40 text-xs", children: [
+              /* @__PURE__ */ jsx("span", { className: "text-muted-foreground font-medium", children: "Баланс:" }),
+              /* @__PURE__ */ jsx(Badge, { variant: "default", children: iso(`₴ ${fmt(hryvniaCount, 0)}`) })
+            ] }),
+            /* @__PURE__ */ jsxs("div", { className: "flex items-center justify-between px-3 py-2 rounded-lg border border-border bg-muted/40 text-xs", children: [
+              /* @__PURE__ */ jsx("span", { className: "text-muted-foreground font-medium", children: "Твой мопед:" }),
+              /* @__PURE__ */ jsx(Badge, { variant: mopedBought ? "default" : "secondary", children: mopedBought ? "Куплен" : "Сначала купи мопед" })
+            ] }),
+            /* @__PURE__ */ jsxs("div", { className: "grid grid-cols-2 gap-2.5", children: [
+              /* @__PURE__ */ jsxs("div", { className: "flex flex-col justify-between gap-2 p-3 rounded-lg border border-border bg-muted/40", children: [
+                /* @__PURE__ */ jsxs("div", { className: "flex flex-col items-center gap-1 text-center", children: [
+                  /* @__PURE__ */ jsx("span", { className: "material-icons !text-2xl text-primary", children: "star" }),
+                  /* @__PURE__ */ jsx("span", { className: "text-sm font-medium text-foreground", children: "Села-дала" }),
+                  /* @__PURE__ */ jsx("span", { className: "text-[11px] text-muted-foreground", children: "Яркая наклейка на бак" })
+                ] }),
+                /* @__PURE__ */ jsx(Button, {
+                  variant: "default",
+                  size: "sm",
+                  disabled: !mopedBought || seladalaStickerOwned || hryvniaCount < MOPED_STICKER_SELA_DALA_PRICE,
+                  onClick: () => handleBuyMopedSticker("seladala"),
+                  className: "w-full",
+                  children: seladalaStickerOwned ? "Установлена" : iso(`Установить · ${fmt(MOPED_STICKER_SELA_DALA_PRICE, 0)} грн`)
+                })
+              ] }),
+              /* @__PURE__ */ jsxs("div", { className: "flex flex-col justify-between gap-2 p-3 rounded-lg border border-border bg-muted/40", children: [
+                /* @__PURE__ */ jsxs("div", { className: "flex flex-col items-center gap-1 text-center", children: [
+                  /* @__PURE__ */ jsx("span", { className: "material-icons !text-2xl text-primary", children: "two_wheeler" }),
+                  /* @__PURE__ */ jsx("span", { className: "text-sm font-medium text-foreground", children: "Деревенский движ" }),
+                  /* @__PURE__ */ jsx("span", { className: "text-[11px] text-muted-foreground", children: "Дерзкий деревенский стиль" })
+                ] }),
+                /* @__PURE__ */ jsx(Button, {
+                  variant: "default",
+                  size: "sm",
+                  disabled: !mopedBought || derevenskiyStickerOwned || hryvniaCount < MOPED_STICKER_DEREVENSKIY_DVIZH_PRICE,
+                  onClick: () => handleBuyMopedSticker("derevenskiy"),
+                  className: "w-full",
+                  children: derevenskiyStickerOwned ? "Установлена" : iso(`Установить · ${fmt(MOPED_STICKER_DEREVENSKIY_DVIZH_PRICE, 0)} грн`)
+                })
+              ] })
+            ] }),
+            /* @__PURE__ */ jsx("p", { className: "text-xs text-muted-foreground", children: "Наклейки остаются на мопеде до конца заезда. Открыть гараж можно клавишей E рядом со входом." }),
+            /* @__PURE__ */ jsx(Button, {
+              variant: "outline",
+              className: "w-full",
+              onClick: () => {
+                garageOpenRef.current = false;
+                setGarageOpen(false);
+              },
+              children: iso("Закрыть гараж (E)")
+            })
           ] }) }),
           screen === "playing" && inventoryOpen && !roundDone && !caughtByNextbot && /* @__PURE__ */ jsx("div", { className: "absolute inset-0 z-20 flex items-center justify-center p-3 bg-background/65 backdrop-blur-[2px]", children: /* @__PURE__ */ jsxs("div", { className: "w-full max-w-5xl bg-card border border-border rounded-xl p-4 sm:p-5 flex flex-col gap-3.5 max-h-full overflow-y-auto", children: [
             /* @__PURE__ */ jsxs("div", { className: "flex items-center justify-between gap-2", children: [
@@ -8543,7 +8657,7 @@ function ArenaGameWidget() {
                 ]
               }
             ),
-            /* @__PURE__ */ jsx("p", { className: "text-xs text-muted-foreground", children: buttEquipped ? "Окурок выбран в руку! Нажмите ЛКМ или клавишу G, чтобы щелчком кинуть окурок на землю." : "Газяву и кирики можно купить в ларьке у дяди Вована за окурки, выпить/съесть для ускорения или отдать ровным пацанам за гаражами." }),
+            /* @__PURE__ */ jsx("p", { className: "text-xs text-muted-foreground", children: buttEquipped ? "Окурок выбран в руку! Нажмите ЛКМ или клавишу G, чтобы щелчком кинуть окурок на землю." : "Газяву и кирики можно купить в ларьке у дяди Вована за гривны, выпить/съесть для ускорения или отдать ровным пацанам за гаражами." }),
             /* @__PURE__ */ jsx(
               Button,
               {
@@ -8625,97 +8739,37 @@ function ArenaGameWidget() {
               }
             ),
             /* @__PURE__ */ jsxs("div", { className: "flex items-center gap-3 p-2 rounded-lg border border-border bg-muted/40", children: [
-              /* @__PURE__ */ jsx("div", { className: "w-12 h-12 rounded-md overflow-hidden border border-border bg-background shrink-0 flex items-center justify-center", children: (customNextbotDataUrl || placeholderPreviewUrl) && /* @__PURE__ */ jsx(
+              /* @__PURE__ */ jsx("div", { className: "w-12 h-12 rounded-md overflow-hidden border border-border bg-background shrink-0 flex items-center justify-center", children: placeholderPreviewUrl && /* @__PURE__ */ jsx(
                 "img",
                 {
-                  src: customNextbotDataUrl || placeholderPreviewUrl,
+                  src: placeholderPreviewUrl,
                   alt: "Предпросмотр спрайта Сани",
                   className: "w-full h-full object-cover"
                 }
               ) }),
               /* @__PURE__ */ jsxs("div", { className: "flex flex-col gap-1 min-w-0 flex-1", children: [
                 /* @__PURE__ */ jsxs("div", { className: "flex items-center justify-between gap-1.5", children: [
-                  /* @__PURE__ */ jsx("span", { className: "text-xs font-medium text-muted-foreground truncate", children: customNextbotName || "Саня" }),
-                  /* @__PURE__ */ jsx(
-                    Badge,
-                    {
-                      variant: customNextbotDataUrl ? "default" : "secondary",
-                      children: customNextbotDataUrl ? "Своё" : "Базовый"
-                    }
-                  )
+                  /* @__PURE__ */ jsx("span", { className: "text-xs font-medium text-muted-foreground truncate", children: "Саня" }),
+                  /* @__PURE__ */ jsx(Badge, { variant: "secondary", children: "Фото в игре" })
                 ] }),
-                /* @__PURE__ */ jsxs("div", { className: "flex items-center gap-1.5", children: [
-                  /* @__PURE__ */ jsxs(
-                    Button,
-                    {
-                      variant: "secondary",
-                      size: "sm",
-                      className: "flex-1 justify-start overflow-hidden",
-                      onClick: triggerNextbotFilePicker,
-                      children: [
-                        /* @__PURE__ */ jsx("span", { className: "material-icons !text-base me-1.5 shrink-0", children: "add_photo_alternate" }),
-                        /* @__PURE__ */ jsx("span", { className: "truncate", children: customNextbotDataUrl ? "Сменить фото" : "Фото Сани" })
-                      ]
-                    }
-                  ),
-                  customNextbotDataUrl && /* @__PURE__ */ jsx(
-                    Button,
-                    {
-                      variant: "ghost",
-                      size: "icon",
-                      "aria-label": "Сбросить картинку Сани",
-                      onClick: handleResetNextbotImage,
-                      children: /* @__PURE__ */ jsx("span", { className: "material-icons !text-base", children: "delete" })
-                    }
-                  )
-                ] })
+                /* @__PURE__ */ jsx("span", { className: "text-xs text-muted-foreground", children: "Портрет охотника на арене" })
               ] })
             ] }),
             /* @__PURE__ */ jsxs("div", { className: "flex items-center gap-3 p-2 rounded-lg border border-border bg-muted/40", children: [
-              /* @__PURE__ */ jsx("div", { className: "w-12 h-12 rounded-md overflow-hidden border border-border bg-background shrink-0 flex items-center justify-center", children: (customItemDataUrl || defaultItemPreviewUrl) && /* @__PURE__ */ jsx(
+              /* @__PURE__ */ jsx("div", { className: "w-12 h-12 rounded-md overflow-hidden border border-border bg-background shrink-0 flex items-center justify-center", children: defaultItemPreviewUrl && /* @__PURE__ */ jsx(
                 "img",
                 {
-                  src: customItemDataUrl || defaultItemPreviewUrl,
+                  src: defaultItemPreviewUrl,
                   alt: "Предпросмотр картинки окурка",
                   className: "w-full h-full object-cover"
                 }
               ) }),
               /* @__PURE__ */ jsxs("div", { className: "flex flex-col gap-1 min-w-0 flex-1", children: [
                 /* @__PURE__ */ jsxs("div", { className: "flex items-center justify-between gap-1.5", children: [
-                  /* @__PURE__ */ jsx("span", { className: "text-xs font-medium text-muted-foreground truncate", children: customItemName || "Окурки (предметы)" }),
-                  /* @__PURE__ */ jsx(
-                    Badge,
-                    {
-                      variant: customItemDataUrl ? "default" : "secondary",
-                      children: customItemDataUrl ? "Своё" : "Окурок"
-                    }
-                  )
+                  /* @__PURE__ */ jsx("span", { className: "text-xs font-medium text-muted-foreground truncate", children: "Окурки (предметы)" }),
+                  /* @__PURE__ */ jsx(Badge, { variant: "secondary", children: "Стандарт" })
                 ] }),
-                /* @__PURE__ */ jsxs("div", { className: "flex items-center gap-1.5", children: [
-                  /* @__PURE__ */ jsxs(
-                    Button,
-                    {
-                      variant: "secondary",
-                      size: "sm",
-                      className: "flex-1 justify-start overflow-hidden",
-                      onClick: triggerItemFilePicker,
-                      children: [
-                        /* @__PURE__ */ jsx("span", { className: "material-icons !text-base me-1.5 shrink-0", children: "add_photo_alternate" }),
-                        /* @__PURE__ */ jsx("span", { className: "truncate", children: customItemDataUrl ? "Сменить фото" : "Фото окурка" })
-                      ]
-                    }
-                  ),
-                  customItemDataUrl && /* @__PURE__ */ jsx(
-                    Button,
-                    {
-                      variant: "ghost",
-                      size: "icon",
-                      "aria-label": "Сбросить картинку окурков",
-                      onClick: handleResetItemImage,
-                      children: /* @__PURE__ */ jsx("span", { className: "material-icons !text-base", children: "delete" })
-                    }
-                  )
-                ] })
+                /* @__PURE__ */ jsx("span", { className: "text-xs text-muted-foreground", children: "Оригинальная модель окурка" })
               ] })
             ] }),
             /* @__PURE__ */ jsxs(
@@ -8797,45 +8851,20 @@ function ArenaGameWidget() {
             ),
             /* @__PURE__ */ jsxs("div", { className: "flex flex-col gap-2 pt-2 border-t border-border", children: [
               /* @__PURE__ */ jsxs("div", { className: "flex items-center justify-between gap-2", children: [
-                /* @__PURE__ */ jsx("span", { className: "text-xs font-medium text-muted-foreground", children: "Спрайт Сани" }),
-                /* @__PURE__ */ jsx(Badge, { variant: customNextbotDataUrl ? "default" : "secondary", children: customNextbotDataUrl ? "Своё фото" : "Заглушка" })
+                /* @__PURE__ */ jsx("span", { className: "text-xs font-medium text-muted-foreground", children: "Фото Сани" }),
+                /* @__PURE__ */ jsx(Badge, { variant: "secondary", children: "В игре" })
               ] }),
               /* @__PURE__ */ jsxs("div", { className: "flex items-center gap-3", children: [
-                /* @__PURE__ */ jsx("div", { className: "w-16 h-16 rounded-md overflow-hidden border border-border bg-muted shrink-0 flex items-center justify-center", children: (customNextbotDataUrl || placeholderPreviewUrl) && /* @__PURE__ */ jsx(
+                /* @__PURE__ */ jsx("div", { className: "w-16 h-16 rounded-md overflow-hidden border border-border bg-muted shrink-0 flex items-center justify-center", children: placeholderPreviewUrl && /* @__PURE__ */ jsx(
                   "img",
                   {
-                    src: customNextbotDataUrl || placeholderPreviewUrl,
+                    src: placeholderPreviewUrl,
                     alt: "Квадратный предпросмотр текстуры Сани",
                     className: "w-full h-full object-cover"
                   }
                 ) }),
                 /* @__PURE__ */ jsxs("div", { className: "flex flex-col gap-1.5 min-w-0 flex-1", children: [
-                  /* @__PURE__ */ jsx("span", { className: "text-xs text-muted-foreground truncate", children: customNextbotName || "Загрузите картинку с устройства" }),
-                  /* @__PURE__ */ jsxs("div", { className: "flex items-center gap-1.5", children: [
-                    /* @__PURE__ */ jsxs(
-                      Button,
-                      {
-                        variant: "outline",
-                        size: "sm",
-                        className: "flex-1 justify-start overflow-hidden",
-                        onClick: triggerNextbotFilePicker,
-                        children: [
-                          /* @__PURE__ */ jsx("span", { className: "material-icons !text-base me-1.5 shrink-0", children: "upload_file" }),
-                          /* @__PURE__ */ jsx("span", { className: "truncate", children: customNextbotDataUrl ? "Другой файл" : "Выбрать файл" })
-                        ]
-                      }
-                    ),
-                    customNextbotDataUrl && /* @__PURE__ */ jsx(
-                      Button,
-                      {
-                        variant: "ghost",
-                        size: "icon",
-                        "aria-label": "Сбросить картинку Сани",
-                        onClick: handleResetNextbotImage,
-                        children: /* @__PURE__ */ jsx("span", { className: "material-icons !text-base", children: "delete" })
-                      }
-                    )
-                  ] })
+                  /* @__PURE__ */ jsx("span", { className: "text-xs text-muted-foreground", children: "Стандартный портрет персонажа" })
                 ] })
               ] })
             ] }),
