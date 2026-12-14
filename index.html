@@ -2279,6 +2279,7 @@ function ArenaGameWidget() {
   };
   const mopedGroupRef = useRef(null);
   const mopedPitchPivotRef = useRef(null);
+  const mopedRiderRef = useRef(null);
   const mopedStateRef = useRef({
     bought: false,
     riding: false,
@@ -3042,6 +3043,9 @@ function ArenaGameWidget() {
     setMopedBought(false);
     ridingMopedRef.current = false;
     setRidingMoped(false);
+    if (mopedRiderRef.current) {
+      mopedRiderRef.current.visible = false;
+    }
     setWheelieAngle(0);
     inventoryOpenRef.current = false;
     setInventoryOpen(false);
@@ -5841,6 +5845,100 @@ function ArenaGameWidget() {
     headlight.rotation.x = Math.PI / 2;
     headlight.position.set(0, 0.74, 1.24);
     wheeliePivot.add(headlight);
+    const riderGroup = new THREE.Group();
+    const riderSkinMat = new THREE.MeshStandardMaterial({
+      color: 16773042,
+      roughness: 0.78
+    });
+    const riderShirtMat = new THREE.MeshStandardMaterial({
+      color: 5592405,
+      roughness: 0.82
+    });
+    const riderPantsMat = new THREE.MeshStandardMaterial({
+      color: 4540119,
+      roughness: 0.85
+    });
+    const riderShoeMat = new THREE.MeshStandardMaterial({
+      color: 394758,
+      roughness: 0.72
+    });
+    const riderWatchMat = new THREE.MeshStandardMaterial({
+      color: 16766720,
+      roughness: 0.38,
+      metalness: 0.25
+    });
+    const riderTorso = new THREE.Mesh(
+      new THREE.BoxGeometry(0.58, 0.62, 0.32),
+      riderShirtMat
+    );
+    riderTorso.position.set(0, 1.12, 0.25);
+    riderTorso.rotation.x = -0.12;
+    riderTorso.castShadow = true;
+    riderGroup.add(riderTorso);
+    const riderHead = new THREE.Mesh(
+      new THREE.BoxGeometry(0.38, 0.42, 0.34),
+      riderSkinMat
+    );
+    riderHead.position.set(0, 1.62, 0.34);
+    riderHead.castShadow = true;
+    riderGroup.add(riderHead);
+    [-1, 1].forEach((side) => {
+      const upperArm = new THREE.Mesh(
+        new THREE.BoxGeometry(0.18, 0.4, 0.19),
+        riderShirtMat
+      );
+      upperArm.position.set(side * 0.38, 1.0, 0.55);
+      upperArm.rotation.x = -0.72;
+      upperArm.castShadow = true;
+      riderGroup.add(upperArm);
+      const forearm = new THREE.Mesh(
+        new THREE.BoxGeometry(0.15, 0.38, 0.16),
+        riderSkinMat
+      );
+      forearm.position.set(side * 0.38, 0.82, 0.86);
+      forearm.rotation.x = -0.78;
+      forearm.castShadow = true;
+      riderGroup.add(forearm);
+      const hand = new THREE.Mesh(
+        new THREE.BoxGeometry(0.16, 0.12, 0.15),
+        riderSkinMat
+      );
+      hand.position.set(side * 0.38, 0.9, 1.05);
+      riderGroup.add(hand);
+      const thigh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.22, 0.2, 0.52),
+        riderPantsMat
+      );
+      thigh.position.set(side * 0.16, 0.62, 0.45);
+      thigh.rotation.x = -0.12;
+      thigh.castShadow = true;
+      riderGroup.add(thigh);
+      const shin = new THREE.Mesh(
+        new THREE.BoxGeometry(0.19, 0.42, 0.18),
+        riderPantsMat
+      );
+      shin.position.set(side * 0.16, 0.38, 0.78);
+      shin.rotation.x = -0.24;
+      shin.castShadow = true;
+      riderGroup.add(shin);
+      const shoe = new THREE.Mesh(
+        new THREE.BoxGeometry(0.24, 0.13, 0.34),
+        riderShoeMat
+      );
+      shoe.position.set(side * 0.16, 0.19, 0.91);
+      shoe.castShadow = true;
+      riderGroup.add(shoe);
+    });
+    const watchFace = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.075, 0.075, 0.035, 16),
+      riderWatchMat
+    );
+    watchFace.rotation.x = Math.PI / 2;
+    watchFace.position.set(0.39, 0.94, 0.98);
+    riderGroup.add(watchFace);
+    riderGroup.visible = false;
+    wheeliePivot.add(riderGroup);
+    mopedRiderRef.current = riderGroup;
     mopedRoot.add(wheeliePivot);
     mopedGroupRef.current = mopedRoot;
     mopedPitchPivotRef.current = wheeliePivot;
@@ -6130,6 +6228,9 @@ function ArenaGameWidget() {
         }
         ridingMopedRef.current = false;
         setRidingMoped(false);
+        if (mopedRiderRef.current) {
+          mopedRiderRef.current.visible = false;
+        }
         setWheelieAngle(0);
         playerRef.current.x = ms.x + Math.cos(ms.yaw) * 1.15;
         playerRef.current.z = ms.z - Math.sin(ms.yaw) * 1.15;
@@ -6145,6 +6246,9 @@ function ArenaGameWidget() {
         ms.speed = 0;
         ridingMopedRef.current = true;
         setRidingMoped(true);
+        if (mopedRiderRef.current) {
+          mopedRiderRef.current.visible = true;
+        }
         playerRef.current.x = ms.x;
         playerRef.current.z = ms.z;
         playerRef.current.y = EYE_HEIGHT + 0.18;
@@ -6184,6 +6288,9 @@ function ArenaGameWidget() {
           setMopedBought(true);
           ridingMopedRef.current = true;
           setRidingMoped(true);
+          if (mopedRiderRef.current) {
+            mopedRiderRef.current.visible = true;
+          }
           playerRef.current.x = mopedStateRef.current.x;
           playerRef.current.z = mopedStateRef.current.z;
           playerRef.current.y = EYE_HEIGHT + 0.18;
