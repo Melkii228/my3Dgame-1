@@ -2248,6 +2248,35 @@ function ArenaGameWidget() {
     grandZ: 20,
     grandYaw: 0
   });
+  const closeGrandmaDialog = () => {
+    grandmaDialogOpenRef.current = false;
+    setGrandmaDialogOpen(false);
+  };
+  const startGrandmaPigeonQuest = () => {
+    pigeonQuestActiveRef.current = true;
+    pigeonQuestRewardedRef.current = false;
+    pigeonFeedCountRef.current = 0;
+    pigeonFeedZonesRef.current.forEach((zone) => { zone.fed = false; });
+    setPigeonFeedCount(0);
+    setPigeonQuestActive(true);
+    closeGrandmaDialog();
+    setSubtitleText("Квест: покормите голубей в трёх местах ПГТ кормом бабушки.");
+  };
+  const startGrandmaBoss = () => {
+    closeGrandmaDialog();
+    grandmaBossRef.current.active = true;
+    grandmaBossRef.current.stage = 1;
+    grandmaBossRef.current.hp = 12;
+    grandmaBossRef.current.maxHp = 12;
+    grandmaBossRef.current.pieTimer = 1.2;
+    grandmaBossRef.current.grandX = 16;
+    grandmaBossRef.current.grandZ = 20;
+    setGrandmaBossActive(true);
+    setGrandmaBossStage(1);
+    setGrandmaBossHp(12);
+    if (grandsonMeshRef.current) grandsonMeshRef.current.visible = false;
+    setSubtitleText("БАБУЛЯ-БОСС: достала пирожки! Кидай окурки бесконечно, пока не победишь!");
+  };
   const mopedGroupRef = useRef(null);
   const mopedPitchPivotRef = useRef(null);
   const mopedStateRef = useRef({
@@ -5329,15 +5358,99 @@ function ArenaGameWidget() {
       });
       pgtGroup.add(benchGroup);
     });
-    const grandmaBuilt = buildGopnikCharacter(8138002, 1976635, 6045747, false);
-    grandmaBuilt.mesh.position.set(16, 0, 18);
-    grandmaBuilt.mesh.rotation.y = Math.PI;
-    pgtGroup.add(grandmaBuilt.mesh);
-    grandmaMeshRef.current = grandmaBuilt.mesh;
+    const grandmaGroup = new THREE.Group();
+    const grandmaSkinMat = new THREE.MeshStandardMaterial({
+      color: 16109737,
+      roughness: 0.78
+    });
+    const grandmaDressMat = new THREE.MeshStandardMaterial({
+      color: 8138002,
+      roughness: 0.76
+    });
+    const grandmaHairMat = new THREE.MeshStandardMaterial({
+      color: 6045747,
+      roughness: 0.88
+    });
+    const grandmaShoeMat = new THREE.MeshStandardMaterial({
+      color: 1976635,
+      roughness: 0.7
+    });
+    const grandmaTorso = new THREE.Mesh(
+      new THREE.BoxGeometry(0.62, 0.68, 0.34),
+      grandmaDressMat
+    );
+    grandmaTorso.position.set(0, 0.92, 0);
+    grandmaTorso.castShadow = true;
+    grandmaGroup.add(grandmaTorso);
+    const grandmaBelly = new THREE.Mesh(
+      new THREE.SphereGeometry(0.34, 16, 10),
+      grandmaDressMat
+    );
+    grandmaBelly.scale.set(1.05, 0.92, 0.72);
+    grandmaBelly.position.set(0, 0.82, 0.24);
+    grandmaBelly.castShadow = true;
+    grandmaGroup.add(grandmaBelly);
+    [-0.34, 0.34].forEach((sx) => {
+      const arm = new THREE.Mesh(
+        new THREE.BoxGeometry(0.16, 0.52, 0.17),
+        grandmaDressMat
+      );
+      arm.position.set(sx, 1.02, 0.12);
+      arm.rotation.x = -0.48;
+      arm.castShadow = true;
+      grandmaGroup.add(arm);
+      const hand = new THREE.Mesh(
+        new THREE.SphereGeometry(0.09, 10, 8),
+        grandmaSkinMat
+      );
+      hand.position.set(sx, 0.79, 0.28);
+      grandmaGroup.add(hand);
+    });
+    [-0.18, 0.18].forEach((sx) => {
+      const thigh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.22, 0.18, 0.58),
+        grandmaDressMat
+      );
+      thigh.position.set(sx, 0.48, 0.27);
+      thigh.rotation.x = -0.18;
+      thigh.castShadow = true;
+      grandmaGroup.add(thigh);
+      const shoe = new THREE.Mesh(
+        new THREE.BoxGeometry(0.24, 0.12, 0.34),
+        grandmaShoeMat
+      );
+      shoe.position.set(sx, 0.38, 0.58);
+      shoe.castShadow = true;
+      grandmaGroup.add(shoe);
+    });
+    const grandmaHead = new THREE.Mesh(
+      new THREE.SphereGeometry(0.22, 12, 10),
+      grandmaSkinMat
+    );
+    grandmaHead.position.set(0, 1.48, 0);
+    grandmaHead.castShadow = true;
+    grandmaGroup.add(grandmaHead);
+    const grandmaHair = new THREE.Mesh(
+      new THREE.SphereGeometry(0.24, 12, 8),
+      grandmaHairMat
+    );
+    grandmaHair.scale.set(1.08, 0.8, 1);
+    grandmaHair.position.set(0, 1.58, -0.05);
+    grandmaGroup.add(grandmaHair);
+    const grandmaHairBun = new THREE.Mesh(
+      new THREE.SphereGeometry(0.13, 10, 8),
+      grandmaHairMat
+    );
+    grandmaHairBun.position.set(0, 1.66, -0.18);
+    grandmaGroup.add(grandmaHairBun);
+    grandmaGroup.position.set(16, 0.52, 15);
+    grandmaGroup.rotation.y = Math.PI;
+    pgtGroup.add(grandmaGroup);
+    grandmaMeshRef.current = grandmaGroup;
     pgtObstacles.push({
       x: 16,
       y: 0.95,
-      z: 18,
+      z: 15,
       w: 0.75,
       h: 1.9,
       d: 0.75
@@ -6516,7 +6629,7 @@ function ArenaGameWidget() {
             nearMopedRef.current = isNearM;
             setNearMoped(isNearM);
           }
-          const dGrandma = Math.hypot(p.x - 16, p.z - 18);
+          const dGrandma = Math.hypot(p.x - 16, p.z - 15);
           const isNearGrandma = dGrandma < 3.1;
           if (nearGrandmaRef.current !== isNearGrandma) {
             nearGrandmaRef.current = isNearGrandma;
@@ -6673,7 +6786,7 @@ function ArenaGameWidget() {
               }
             }
             if (grandmaBossRef.current.active && !tb.hitStroller) {
-              const grandmaDist = Math.hypot(tb.x - 16, tb.z - 18);
+              const grandmaDist = Math.hypot(tb.x - 16, tb.z - 15);
               if (grandmaDist < 0.95 && tb.y < 2.2) {
                 tb.hitStroller = true;
                 tb.settled = true;
@@ -6744,7 +6857,7 @@ function ArenaGameWidget() {
             );
             pie.rotation.z = Math.PI / 2;
             const gx = 16;
-            const gz = 18;
+            const gz = 15;
             pie.position.set(gx, 1.25, gz);
             pgtGroup.add(pie);
             const dx = p.x - gx;
