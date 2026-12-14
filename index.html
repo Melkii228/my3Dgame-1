@@ -2094,6 +2094,160 @@ function buildNeforCharacter(pgtGroup, hairHex, hoodieHex, sx, sz, phase) {
 function FallbackComponent() {
   return /* @__PURE__ */ jsx("div", { dir: DIR, lang: LANG, className: "p-5 text-error text-sm font-medium", children: "Произошла ошибка при загрузке 3D-сцены." });
 }
+function createStoneIslandPatchTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 320;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    throw new Error("Could not create Stone Island patch canvas context");
+  }
+  ctx.fillStyle = "#344237";
+  ctx.fillRect(8, 8, 240, 304);
+  ctx.strokeStyle = "#c8b77a";
+  ctx.lineWidth = 8;
+  ctx.strokeRect(12, 12, 232, 296);
+  ctx.fillStyle = "#e0d19a";
+  ctx.textAlign = "center";
+  ctx.font = "bold 28px Arial";
+  ctx.fillText("STONE ISLAND", 128, 52);
+  ctx.save();
+  ctx.translate(128, 170);
+  ctx.fillStyle = "#e0d19a";
+  ctx.beginPath();
+  for (let point = 0; point < 16; point++) {
+    const angle = point / 16 * Math.PI * 2 - Math.PI / 2;
+    const radius = point % 2 === 0 ? 70 : 23;
+    const x = Math.cos(angle) * radius;
+    const y = Math.sin(angle) * radius;
+    if (point === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = "#344237";
+  ctx.beginPath();
+  ctx.arc(0, 0, 10, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  ctx.font = "bold 20px Arial";
+  ctx.fillText("COMPASS BADGE", 128, 278);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+function InventoryCharacterPreview() {
+  const canvasRef = useRef(null);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(3552822);
+    const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 30);
+    camera.position.set(2.45, 1.8, 4.4);
+    camera.lookAt(0, 1.02, 0);
+    const renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      alpha: false
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    const ambient = new THREE.HemisphereLight(16775396, 2631720, 2.2);
+    scene.add(ambient);
+    const keyLight = new THREE.DirectionalLight(16773042, 3.2);
+    keyLight.position.set(-3, 6, 4);
+    keyLight.castShadow = true;
+    scene.add(keyLight);
+    const fillLight = new THREE.DirectionalLight(6842472, 1.2);
+    fillLight.position.set(3, 3, -3);
+    scene.add(fillLight);
+    const floor = new THREE.Mesh(
+      new THREE.CircleGeometry(1.7, 48),
+      new THREE.MeshStandardMaterial({ color: 3815994, roughness: 0.92 })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = -0.02;
+    floor.receiveShadow = true;
+    scene.add(floor);
+    const model = new THREE.Group();
+    scene.add(model);
+    const skin = new THREE.MeshStandardMaterial({ color: 16773042, roughness: 0.82 });
+    const shirt = new THREE.MeshStandardMaterial({ color: 5592405, roughness: 0.86 });
+    const pants = new THREE.MeshStandardMaterial({ color: 4540119, roughness: 0.88 });
+    const shoes = new THREE.MeshStandardMaterial({ color: 394758, roughness: 0.78 });
+    const makeBox = (w, h, d, material, x, y, z) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      model.add(mesh);
+      return mesh;
+    };
+    makeBox(0.64, 0.76, 0.36, shirt, 0, 1.28, 0);
+    makeBox(0.18, 0.16, 0.18, skin, 0, 1.73, 0);
+    makeBox(0.42, 0.48, 0.38, skin, 0, 2.05, 0);
+    [-1, 1].forEach((side) => {
+      makeBox(0.2, 0.5, 0.24, shirt, side * 0.43, 1.32, 0);
+      makeBox(0.18, 0.44, 0.2, skin, side * 0.43, 0.85, 0);
+      makeBox(0.2, 0.14, 0.19, skin, side * 0.43, 0.56, 0.02);
+      makeBox(0.25, 0.88, 0.28, pants, side * 0.18, 0.48, 0);
+      makeBox(0.29, 0.17, 0.39, shoes, side * 0.18, 0.1, 0.07);
+    });
+    const patch = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.26, 0.32),
+      new THREE.MeshStandardMaterial({
+        map: createStoneIslandPatchTexture(),
+        roughness: 0.95,
+        side: THREE.DoubleSide
+      })
+    );
+    patch.position.set(0.22, 1.42, 0.185);
+    patch.castShadow = true;
+    model.add(patch);
+    const resize = () => {
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      if (!width || !height) return;
+      renderer.setSize(width, height, false);
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
+    };
+    const resizeObserver = new ResizeObserver(resize);
+    resizeObserver.observe(canvas);
+    resize();
+    let frameId = 0;
+    const render = (time) => {
+      model.rotation.y = -0.12 + Math.sin(time * 0.00045) * 0.32;
+      renderer.render(scene, camera);
+      frameId = requestAnimationFrame(render);
+    };
+    frameId = requestAnimationFrame(render);
+    return () => {
+      cancelAnimationFrame(frameId);
+      resizeObserver.disconnect();
+      scene.traverse((object) => {
+        if (object.geometry) object.geometry.dispose();
+        if (object.material) {
+          const materials = Array.isArray(object.material)
+            ? object.material
+            : [object.material];
+          materials.forEach((material) => {
+            if (material.map) material.map.dispose();
+            material.dispose();
+          });
+        }
+      });
+      renderer.dispose();
+    };
+  }, []);
+  return /* @__PURE__ */ jsx("canvas", {
+    ref: canvasRef,
+    className: "block h-full min-h-[300px] w-full",
+    "aria-label": "Вращающаяся 3D-модель персонажа с нашивкой Stone Island"
+  });
+}
 function App() {
   return /* @__PURE__ */ jsx(ErrorBoundary, { FallbackComponent, children: /* @__PURE__ */ jsx(ArenaGameWidget, {}) });
 }
@@ -5936,6 +6090,16 @@ function ArenaGameWidget() {
     watchFace.rotation.x = Math.PI / 2;
     watchFace.position.set(0.39, 0.94, 0.98);
     riderGroup.add(watchFace);
+    const riderStonePatch = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.26, 0.3),
+      new THREE.MeshStandardMaterial({
+        map: createStoneIslandPatchTexture(),
+        roughness: 0.95,
+        side: THREE.DoubleSide
+      })
+    );
+    riderStonePatch.position.set(0.17, 1.34, 0.08);
+    riderGroup.add(riderStonePatch);
     riderGroup.visible = false;
     wheeliePivot.add(riderGroup);
     mopedRiderRef.current = riderGroup;
@@ -8227,7 +8391,7 @@ function ArenaGameWidget() {
               }
             )
           ] }) }),
-          screen === "playing" && inventoryOpen && !roundDone && !caughtByNextbot && /* @__PURE__ */ jsx("div", { className: "absolute inset-0 z-20 flex items-center justify-center p-4 bg-background/65 backdrop-blur-[2px]", children: /* @__PURE__ */ jsxs("div", { className: "w-full max-w-md bg-card border border-border rounded-xl p-5 flex flex-col gap-3.5 max-h-full overflow-y-auto", children: [
+          screen === "playing" && inventoryOpen && !roundDone && !caughtByNextbot && /* @__PURE__ */ jsx("div", { className: "absolute inset-0 z-20 flex items-center justify-center p-3 bg-background/65 backdrop-blur-[2px]", children: /* @__PURE__ */ jsxs("div", { className: "w-full max-w-5xl bg-card border border-border rounded-xl p-4 sm:p-5 flex flex-col gap-3.5 max-h-full overflow-y-auto", children: [
             /* @__PURE__ */ jsxs("div", { className: "flex items-center justify-between gap-2", children: [
               /* @__PURE__ */ jsxs("span", { className: "text-lg font-medium text-foreground flex items-center gap-1.5", children: [
                 /* @__PURE__ */ jsx("span", { className: "material-icons !text-xl text-primary", children: "inventory_2" }),
@@ -8247,7 +8411,21 @@ function ArenaGameWidget() {
                 }
               )
             ] }),
-            /* @__PURE__ */ jsxs("div", { className: "grid grid-cols-2 sm:grid-cols-3 gap-2.5", children: [
+            /* @__PURE__ */ jsxs("div", { className: "grid gap-4", style: { gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 420px), 1fr))" }, children: [
+              /* @__PURE__ */ jsxs("div", { className: "min-h-[300px] md:min-h-[360px] rounded-lg border border-border bg-muted/30 p-2 flex flex-col", children: [
+                /* @__PURE__ */ jsx("div", { className: "px-2 pt-1 text-[11px] font-bold tracking-[0.18em] text-muted-foreground", children: "ПЕРСОНАЖ" }),
+                /* @__PURE__ */ jsx("div", { className: "mt-2 flex-1 min-h-[250px] overflow-hidden rounded-md border border-border/60 bg-[#363d46]", children: jsx(InventoryCharacterPreview, {}) }),
+                /* @__PURE__ */ jsxs("div", { className: "mt-2 flex items-center justify-between gap-2 rounded-md border border-border bg-card/80 px-3 py-2", children: [
+                  /* @__PURE__ */ jsxs("div", { className: "flex flex-col gap-0.5", children: [
+                    jsx("span", { className: "text-xs font-semibold text-foreground", children: "STONE ISLAND" }),
+                    jsx("span", { className: "text-[10px] text-muted-foreground", children: "Компасная нашивка" })
+                  ] }),
+                  jsx("span", { className: "material-icons text-primary", children: "verified" })
+                ] })
+              ] }),
+              /* @__PURE__ */ jsxs("div", { className: "flex flex-col gap-3", children: [
+                /* @__PURE__ */ jsx("div", { className: "px-1 pt-1 text-[11px] font-bold tracking-[0.18em] text-muted-foreground", children: "ИНВЕНТАРЬ" }),
+                /* @__PURE__ */ jsxs("div", { className: "grid grid-cols-2 sm:grid-cols-3 gap-2.5", children: [
               /* @__PURE__ */ jsxs(
                 Button,
                 {
@@ -8358,6 +8536,8 @@ function ArenaGameWidget() {
                 children: iso("Закрыть (Tab)")
               }
             )
+              ] })
+            ] })
           ] }) }),
           screen === "menu" && /* @__PURE__ */ jsx("div", { className: "absolute inset-0 z-20 flex items-center justify-center p-4 bg-background/60 backdrop-blur-[2px]", children: /* @__PURE__ */ jsxs("div", { className: "w-full max-w-xs bg-card border border-border rounded-xl p-5 flex flex-col gap-2.5 max-h-full overflow-y-auto", children: [
             /* @__PURE__ */ jsxs("div", { className: "flex items-center justify-between gap-2 pb-0.5", children: [
