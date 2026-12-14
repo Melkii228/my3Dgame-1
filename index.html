@@ -5952,21 +5952,19 @@ function ArenaGameWidget() {
     const mopedStickerGeometry = new THREE.PlaneGeometry(0.48, 0.18);
     const seladalaStickerMaterial = makeMopedStickerMaterial("СЕЛА-ДАЛА", "#facc15", "#1f2937");
     const derevenskiyStickerMaterial = makeMopedStickerMaterial("ДЕРЕВЕНСКИЙ ДВИЖ", "#7f1d1d", "#fef3c7");
-    const makeMopedStickerGroup = (material) => {
+    const makeMopedStickerGroup = (material, side) => {
       const stickerGroup = new THREE.Group();
-      [-1, 1].forEach((side) => {
-        const sticker = new THREE.Mesh(mopedStickerGeometry, material);
-        sticker.position.set(side * 0.17, 0.56, 0.86);
-        sticker.rotation.y = side * Math.PI / 2;
-        stickerGroup.add(sticker);
-      });
+      const sticker = new THREE.Mesh(mopedStickerGeometry, material);
+      sticker.position.set(side * 0.17, 0.56, 0.86);
+      sticker.rotation.y = side * Math.PI / 2;
+      stickerGroup.add(sticker);
       stickerGroup.visible = false;
       wheeliePivot.add(stickerGroup);
       return stickerGroup;
     };
     mopedStickerGroupsRef.current = {
-      seladala: makeMopedStickerGroup(seladalaStickerMaterial),
-      derevenskiy: makeMopedStickerGroup(derevenskiyStickerMaterial)
+      seladala: makeMopedStickerGroup(seladalaStickerMaterial, -1),
+      derevenskiy: makeMopedStickerGroup(derevenskiyStickerMaterial, 1)
     };
     const longSeat = new THREE.Mesh(
       new THREE.BoxGeometry(0.3, 0.16, 0.72),
