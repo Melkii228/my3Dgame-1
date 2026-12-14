@@ -3058,9 +3058,9 @@ function ArenaGameWidget() {
       m.rightArm.rotation.x = 0;
     });
     pgtPorchesRef.current.forEach((porch) => {
-      porch.isClosed = false;
-      porch.doorOpenAngle = Math.PI / 2;
-      porch.doorPivot.rotation.y = Math.PI / 2;
+      porch.isClosed = true;
+      porch.doorOpenAngle = 0;
+      porch.doorPivot.rotation.y = 0;
     });
     setGopnikState("patrol");
     setGopnikDistance(Math.hypot(g.x - 0, g.z - 42));
@@ -4336,9 +4336,6 @@ function ArenaGameWidget() {
       roughness: 0.52,
       metalness: 0.55
     });
-    const porchOpenLightMat = new THREE.MeshBasicMaterial({
-      color: 1096065
-    });
     const threeStoryHouses = [
       { x: -25, z: -26, w: 22, h: 12.6, d: 9.2 },
       { x: 25, z: -26, w: 22, h: 12.6, d: 9.2 },
@@ -4655,7 +4652,7 @@ function ArenaGameWidget() {
         }
 
         // Steel entrance door with intercom & shelter lock
-        const doorW = 1.52;
+        const doorW = porchOpeningW;
         const doorH = 2.42;
         const hingeX = px - doorW / 2;
         const hingeZ = doorZ + inwardDirZ * 0.06;
@@ -4681,19 +4678,6 @@ function ArenaGameWidget() {
         );
         doorCloser.position.set(0.32, doorH - 0.14, 0);
         doorPivot.add(doorCloser);
-        const sideTransomW = porchOpeningW - doorW;
-        {
-          const sideTransom = new THREE.Mesh(
-            new THREE.BoxGeometry(sideTransomW, doorH, 0.16),
-            podjezdSteelDoorMat
-          );
-          sideTransom.position.set(
-            px + porchOpeningW / 2 - sideTransomW / 2,
-            doorH / 2,
-            hingeZ
-          );
-          pgtGroup.add(sideTransom);
-        }
         // Header lintel above the 2.42m door up to the 2.9m vestibule ceiling
         const doorHeaderH = porchOpeningH - doorH;
         const doorHeader = new THREE.Mesh(
@@ -4703,33 +4687,35 @@ function ArenaGameWidget() {
         doorHeader.position.set(px, doorH + doorHeaderH / 2, hingeZ);
         pgtGroup.add(doorHeader);
 
-        const intercomX = px + doorW / 2 + 0.34;
+        const intercomX = px + porchOpeningW / 2 - 0.15;
         const intercomZ = doorZ - inwardDirZ * 0.1;
+        const intercomLocalX = intercomX - hingeX;
+        const intercomLocalZ = intercomZ - hingeZ;
         const intercomBody = new THREE.Mesh(
           new THREE.BoxGeometry(0.28, 0.48, 0.09),
           intercomBoxMat
         );
-        intercomBody.position.set(intercomX, 1.38, intercomZ);
-        pgtGroup.add(intercomBody);
+        intercomBody.position.set(intercomLocalX, 1.38, intercomLocalZ);
+        doorPivot.add(intercomBody);
         const intercomScreen = new THREE.Mesh(
           new THREE.BoxGeometry(0.16, 0.08, 0.095),
           intercomScreenMat
         );
-        intercomScreen.position.set(intercomX, 1.5, intercomZ);
-        pgtGroup.add(intercomScreen);
+        intercomScreen.position.set(intercomLocalX, 1.5, intercomLocalZ);
+        doorPivot.add(intercomScreen);
         const intercomLed = new THREE.Mesh(
           new THREE.BoxGeometry(0.05, 0.04, 0.1),
           intercomLedMat
         );
-        intercomLed.position.set(intercomX + 0.07, 1.36, intercomZ);
-        pgtGroup.add(intercomLed);
+        intercomLed.position.set(intercomLocalX + 0.07, 1.36, intercomLocalZ);
+        doorPivot.add(intercomLed);
         const rfidReader = new THREE.Mesh(
           new THREE.CylinderGeometry(0.035, 0.035, 0.1, 12),
           mailboxSlotMat
         );
         rfidReader.rotation.x = Math.PI / 2;
-        rfidReader.position.set(intercomX - 0.06, 1.36, intercomZ);
-        pgtGroup.add(rfidReader);
+        rfidReader.position.set(intercomLocalX - 0.06, 1.36, intercomLocalZ);
+        doorPivot.add(rfidReader);
         for (let kr = 0; kr < 3; kr++) {
           for (let kc = 0; kc < 3; kc++) {
             const keyBtn = new THREE.Mesh(
@@ -4737,27 +4723,15 @@ function ArenaGameWidget() {
               plinthMat
             );
             keyBtn.position.set(
-              intercomX - 0.05 + kc * 0.05,
+              intercomLocalX - 0.05 + kc * 0.05,
               1.27 - kr * 0.04,
-              intercomZ
+              intercomLocalZ
             );
-            pgtGroup.add(keyBtn);
+            doorPivot.add(keyBtn);
           }
         }
-        doorPivot.rotation.y = Math.PI / 2;
+        doorPivot.rotation.y = 0;
         pgtGroup.add(doorPivot);
-
-        const beaconMat = porchOpenLightMat.clone();
-        const beaconStrip = new THREE.Mesh(
-          new THREE.BoxGeometry(1.5, 0.2, 0.22),
-          beaconMat
-        );
-        beaconStrip.position.set(
-          px,
-          porchOpeningH - 0.15,
-          doorZ - inwardDirZ * 0.14
-        );
-        pgtGroup.add(beaconStrip);
 
         pgtPorches.push({
           id: porchCounter++,
@@ -4769,9 +4743,8 @@ function ArenaGameWidget() {
           w: porchOpeningW,
           d: porchDepth,
           doorPivot,
-          doorOpenAngle: Math.PI / 2,
-          isClosed: false,
-          beaconMat
+          doorOpenAngle: 0,
+          isClosed: true
         });
       });
     });
@@ -6901,9 +6874,6 @@ function ArenaGameWidget() {
             const targetAngle = porch.isClosed ? 0 : Math.PI / 2;
             porch.doorOpenAngle += (targetAngle - porch.doorOpenAngle) * Math.min(1, dt * 9);
             porch.doorPivot.rotation.y = porch.doorOpenAngle;
-            if (porch.beaconMat) {
-              porch.beaconMat.color.setHex(porch.isClosed ? 15680580 : 1096065);
-            }
             const dDoor = Math.hypot(p.x - porch.x, p.z - porch.doorZ);
             if (dDoor < closestDoorDist) {
               closestDoorDist = dDoor;
