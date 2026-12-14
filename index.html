@@ -1371,6 +1371,10 @@ function persistSavedProgress(next) {
 const ARENA_HALF = 56;
 const EYE_HEIGHT = 1.75;
 const PLAYER_RADIUS = 0.65;
+const PLAYER_MAX_HEALTH = 100;
+const GAZYAVA_HEAL_AMOUNT = 30;
+const KIRIKI_HEAL_AMOUNT = 20;
+const GRANDSON_DAMAGE = 30;
 const GRAVITY = 22;
 const JUMP_SPEED = 9;
 const BASE_MOVE_SPEED = 10.5;
@@ -2208,6 +2212,7 @@ function ArenaGameWidget() {
     initialProgressRef.current.selectedLevel
   );
   const [score, setScore] = useState(0);
+  const [playerHealth, setPlayerHealth] = useState(PLAYER_MAX_HEALTH);
   const [collectedCount, setCollectedCount] = useState(0);
   const [locationId, setLocationId] = useState("arena");
   const [doorOpen, setDoorOpen] = useState(false);
@@ -2311,6 +2316,8 @@ function ArenaGameWidget() {
   const grandmaMeshRef = useRef(null);
   const grandsonMeshRef = useRef(null);
   const grandmaPiesRef = useRef([]);
+  const playerHealthRef = useRef(PLAYER_MAX_HEALTH);
+  const grandsonAttackCooldownRef = useRef(0);
   const pigeonQuestActiveRef = useRef(false);
   const pigeonFeedZonesRef = useRef([
     { x: -6.5, z: 11.5, fed: false },
@@ -2351,6 +2358,7 @@ function ArenaGameWidget() {
     grandmaBossRef.current.hp = 12;
     grandmaBossRef.current.maxHp = 12;
     grandmaBossRef.current.pieTimer = 1.2;
+    grandsonAttackCooldownRef.current = 0;
     grandmaBossRef.current.grandX = 16;
     grandmaBossRef.current.grandZ = 20;
     setGrandmaBossActive(true);
@@ -2636,6 +2644,27 @@ function ArenaGameWidget() {
     } catch {
     }
   }, []);
+  const restorePlayerHealth = useCallback((amount) => {
+    const previousHealth = playerHealthRef.current;
+    const nextHealth = Math.min(PLAYER_MAX_HEALTH, previousHealth + amount);
+    playerHealthRef.current = nextHealth;
+    setPlayerHealth(nextHealth);
+    return nextHealth - previousHealth;
+  }, []);
+  const damagePlayer = useCallback((amount, source) => {
+    if (caughtRef.current || roundDoneRef.current || amount <= 0) return;
+    const nextHealth = Math.max(0, playerHealthRef.current - amount);
+    playerHealthRef.current = nextHealth;
+    setPlayerHealth(nextHealth);
+    setSubtitleText(`${source} попал! −${amount} HP · ${nextHealth}/${PLAYER_MAX_HEALTH}`);
+    if (nextHealth === 0) {
+      caughtRef.current = true;
+      setCaughtByNextbot(true);
+      setCaughtReason("health");
+      dragLookRef.current.active = false;
+      playCaughtTone();
+    }
+  }, [playCaughtTone]);
   const playFootstepTone = useCallback((isChaser = false) => {
     const vol = volRef.current;
     if (vol <= 0 || typeof window === "undefined") return;
@@ -2899,6 +2928,9 @@ function ArenaGameWidget() {
       score: 0,
       collected: 0
     };
+    playerHealthRef.current = PLAYER_MAX_HEALTH;
+    setPlayerHealth(PLAYER_MAX_HEALTH);
+    grandsonAttackCooldownRef.current = 0;
     dragLookRef.current.active = false;
     const safeSpawn = findSafeNextbotSpawn(
       0,
@@ -3087,6 +3119,9 @@ function ArenaGameWidget() {
     playerRef.current.yaw = 0;
     playerRef.current.pitch = -0.04;
     playerRef.current.collected = carried;
+    playerHealthRef.current = PLAYER_MAX_HEALTH;
+    setPlayerHealth(PLAYER_MAX_HEALTH);
+    grandsonAttackCooldownRef.current = 0;
     resetGopnikPatrol();
     khrumkaBoughtRef.current = false;
     setKhrumkaBought(false);
@@ -7187,7 +7222,7 @@ function ArenaGameWidget() {
               if (Math.hypot(pie.x - p.x, pie.z - p.z) < 0.72 && pie.y < p.y + 1.2) {
                 p.vx = pie.vx * 0.9;
                 p.vz = pie.vz * 0.9;
-                setSubtitleText("Бабушка попала пирожком!");
+                damagePlayer(20, "Пирожок бабушки");
                 pie.mesh.removeFromParent();
                 grandmaPiesRef.current.splice(i, 1);
                 continue;
@@ -7207,6 +7242,7 @@ function ArenaGameWidget() {
             }
           }
           if (boss.active && boss.stage >= 2 && grandsonMeshRef.current) {
+            grandsonAttackCooldownRef.current = Math.max(0, grandsonAttackCooldownRef.current - dt);
             grandsonMeshRef.current.visible = true;
             const dx = p.x - boss.grandX;
             const dz = p.z - boss.grandZ;
@@ -7221,7 +7257,10 @@ function ArenaGameWidget() {
             if (dist < 1.15) {
               p.vx = dx / dist * 7;
               p.vz = dz / dist * 7;
-              setSubtitleText("Артур-младший догнал тебя!");
+              if (grandsonAttackCooldownRef.current <= 0) {
+                damagePlayer(GRANDSON_DAMAGE, "Внук Артём");
+                grandsonAttackCooldownRef.current = 1;
+              }
             }
           }
         }
@@ -8040,6 +8079,7 @@ function ArenaGameWidget() {
     };
   }, [
     enterPgtLocation,
+    damagePlayer,
     playCaughtTone,
     playDoorTone,
     playFootstepTone,
@@ -8122,6 +8162,7 @@ function ArenaGameWidget() {
   }, [playPickupTone]);
   const handleUseGazyava = useCallback(() => {
     if (gazyavaCountRef.current <= 0) return;
+    const healedHealth = restorePlayerHealth(GAZYAVA_HEAL_AMOUNT);
     gazyavaCountRef.current -= 1;
     setGazyavaCount(gazyavaCountRef.current);
     playerRef.current.bonusSpeed = Math.min(
@@ -8131,12 +8172,13 @@ function ArenaGameWidget() {
     playerRef.current.score += 200;
     setScore(playerRef.current.score);
     playPickupTone(14);
-    setSubtitleText(
-      "Вы выпили сладкую газяву! Скорость бега повышена (+200 очков)."
-    );
-  }, [playPickupTone]);
+    setSubtitleText(healedHealth > 0
+      ? `Выпил газяву: +${healedHealth} HP и ускорение (+200 очков).`
+      : "Здоровье уже полное. Газява дала ускорение (+200 очков).");
+  }, [playPickupTone, restorePlayerHealth]);
   const handleUseKiriki = useCallback(() => {
     if (kirikiCountRef.current <= 0) return;
+    const healedHealth = restorePlayerHealth(KIRIKI_HEAL_AMOUNT);
     kirikiCountRef.current -= 1;
     setKirikiCount(kirikiCountRef.current);
     playerRef.current.bonusSpeed = Math.min(
@@ -8146,10 +8188,10 @@ function ArenaGameWidget() {
     playerRef.current.score += 250;
     setScore(playerRef.current.score);
     playPickupTone(15);
-    setSubtitleText(
-      "Вы похрустели кириками! Бодрость восстановлена (+250 очков)."
-    );
-  }, [playPickupTone]);
+    setSubtitleText(healedHealth > 0
+      ? `Съел кирики: +${healedHealth} HP и ускорение (+250 очков).`
+      : "Здоровье уже полное. Кирики дали ускорение (+250 очков).");
+  }, [playPickupTone, restorePlayerHealth]);
   const handleTreatBoysFromInventory = useCallback(() => {
     const dPolyana = Math.hypot(
       playerRef.current.x - POLYANA_CENTER_X,
@@ -8225,9 +8267,21 @@ function ArenaGameWidget() {
               "div",
               {
                 className: "pointer-events-none absolute right-3 top-3 z-20 bg-card/95 border border-border rounded-full px-3 py-2 text-sm font-bold text-foreground",
+                style: { right: 12, top: 64, backgroundColor: "rgba(15, 23, 42, 0.94)", borderColor: "rgba(255, 255, 255, 0.2)" },
                 children: iso(`₴ ${fmt(hryvniaCount, 0)}`)
               }
             ),
+            /* @__PURE__ */ jsxs("div", {
+              className: "pointer-events-none absolute right-3 top-16 z-20 w-40 bg-card/95 border border-border rounded-lg px-3 py-2",
+              style: { right: 12, top: 108, width: 160, backgroundColor: "rgba(15, 23, 42, 0.94)", borderColor: "rgba(255, 255, 255, 0.2)" },
+              children: [
+                /* @__PURE__ */ jsxs("div", { className: "flex items-center justify-between gap-2 text-xs", children: [
+                  /* @__PURE__ */ jsx("span", { className: "font-semibold text-foreground", children: "Здоровье" }),
+                  /* @__PURE__ */ jsx("span", { className: "font-bold tabular-nums text-foreground", children: `${fmt(playerHealth, 0)}/${PLAYER_MAX_HEALTH}` })
+                ] }),
+                /* @__PURE__ */ jsx("div", { className: "mt-1.5 h-2 rounded-full bg-muted overflow-hidden", children: /* @__PURE__ */ jsx("div", { className: "h-full bg-destructive", style: { width: `${playerHealth / PLAYER_MAX_HEALTH * 100}%` } }) })
+              ]
+            }),
             grandmaBossActive && /* @__PURE__ */ jsxs("div", {
               className: "pointer-events-none absolute left-1/2 top-14 z-20 -translate-x-1/2 w-[280px] bg-card/95 border border-destructive rounded-lg px-3 py-2",
               children: [
@@ -8440,7 +8494,7 @@ function ArenaGameWidget() {
                 )
               ] })
             ] }),
-            /* @__PURE__ */ jsx("p", { className: "text-xs text-muted-foreground", children: "Газява и кирики покупаются за гривны, а не за окурки. Покупки попадают в инвентарь (Tab): их можно использовать для ускорения или отдать пацанам за гаражами." }),
+            /* @__PURE__ */ jsx("p", { className: "text-xs text-muted-foreground", children: "Газява и кирики покупаются за гривны, а не за окурки. Используй их из инвентаря: они восстанавливают здоровье и ускоряют." }),
             /* @__PURE__ */ jsx(
               Button,
               {
@@ -8594,7 +8648,7 @@ function ArenaGameWidget() {
                     size: "sm",
                     className: "w-full h-7 text-xs",
                     onClick: handleUseGazyava,
-                    children: "Выпить"
+                    children: `Выпить · +${GAZYAVA_HEAL_AMOUNT} HP`
                   }
                 )
               ] }),
@@ -8615,7 +8669,7 @@ function ArenaGameWidget() {
                     size: "sm",
                     className: "w-full h-7 text-xs",
                     onClick: handleUseKiriki,
-                    children: "Съесть"
+                    children: `Съесть · +${KIRIKI_HEAL_AMOUNT} HP`
                   }
                 )
               ] }),
@@ -8655,7 +8709,7 @@ function ArenaGameWidget() {
                 ]
               }
             ),
-            /* @__PURE__ */ jsx("p", { className: "text-xs text-muted-foreground", children: buttEquipped ? "Окурок выбран в руку! Нажмите ЛКМ или клавишу G, чтобы щелчком кинуть окурок на землю." : "Газяву и кирики можно купить в ларьке у дяди Вована за гривны, выпить/съесть для ускорения или отдать ровным пацанам за гаражами." }),
+            /* @__PURE__ */ jsx("p", { className: "text-xs text-muted-foreground", children: buttEquipped ? "Окурок выбран в руку! Нажмите ЛКМ или клавишу G, чтобы щелчком кинуть окурок на землю." : "Газява восстанавливает до 30 HP и ускоряет, кирики — до 20 HP и ускоряют. Используй их через кнопки в инвентаре." }),
             /* @__PURE__ */ jsx(
               Button,
               {
@@ -8924,9 +8978,10 @@ function ArenaGameWidget() {
           ] }) }),
           screen === "playing" && caughtByNextbot && /* @__PURE__ */ jsx("div", { className: "absolute inset-0 z-20 flex items-center justify-center p-4 bg-background/65 backdrop-blur-[2px]", children: /* @__PURE__ */ jsxs("div", { className: "w-full max-w-xs bg-card border border-border rounded-xl p-5 flex flex-col gap-3.5", children: [
             /* @__PURE__ */ jsxs("div", { className: "flex items-center justify-between gap-2", children: [
-              /* @__PURE__ */ jsx("span", { className: "text-lg font-medium text-foreground", children: caughtReason === "gopniks" ? "Пацаны догнали вас!" : "Саня догнал вас!" }),
-              /* @__PURE__ */ jsx(Badge, { variant: "destructive", children: caughtReason === "gopniks" ? "Чушпан пойман" : iso(`${fmt(collectedCount, 0)}/${fmt(TARGET_ITEMS, 0)}`) })
+              /* @__PURE__ */ jsx("span", { className: "text-lg font-medium text-foreground", children: caughtReason === "health" ? "Здоровье закончилось!" : caughtReason === "gopniks" ? "Пацаны догнали вас!" : "Саня догнал вас!" }),
+              /* @__PURE__ */ jsx(Badge, { variant: "destructive", children: caughtReason === "health" ? "Поражение" : caughtReason === "gopniks" ? "Чушпан пойман" : iso(`${fmt(collectedCount, 0)}/${fmt(TARGET_ITEMS, 0)}`) })
             ] }),
+            caughtReason === "health" && /* @__PURE__ */ jsx("p", { className: "text-xs text-muted-foreground", children: "Здоровье закончилось. Используй газяву и кирики из инвентаря, чтобы восстановить HP." }),
             caughtReason === "gopniks" && /* @__PURE__ */ jsx("p", { className: "text-xs text-muted-foreground", children: "Ровные пацаны с бурсы догнали вас на улице. В следующий раз сразу бегите в открытый подъезд хрущёвки!" }),
             /* @__PURE__ */ jsx(
               Button,
