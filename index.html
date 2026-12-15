@@ -1681,13 +1681,6 @@ function drawCigaretteButtCanvas(canvas) {
   g.stroke();
   g.restore();
 }
-function createDefaultCigaretteButtDataUrl() {
-  const c = document.createElement("canvas");
-  c.width = 256;
-  c.height = 256;
-  drawCigaretteButtCanvas(c);
-  return c.toDataURL("image/png");
-}
 function createDefaultCigaretteButtTexture() {
   const c = document.createElement("canvas");
   c.width = 256;
@@ -2062,6 +2055,291 @@ function buildNeforCharacter(pgtGroup, hairHex, hoodieHex, sx, sz, phase) {
     phase
   };
 }
+function createWorldGeometryFromIndices(mesh, vertexIndices, origin) {
+  const source = mesh.geometry;
+  const geometry = new THREE.BufferGeometry();
+  const normalMatrix = new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld);
+  const point = new THREE.Vector3();
+  const normal = new THREE.Vector3();
+  for (const [name, attribute] of Object.entries(source.attributes)) {
+    const values = new attribute.array.constructor(
+      vertexIndices.length * attribute.itemSize
+    );
+    for (let i = 0; i < vertexIndices.length; i++) {
+      const sourceIndex = vertexIndices[i];
+      const valueOffset = i * attribute.itemSize;
+      const sourceOffset = sourceIndex * attribute.itemSize;
+      for (let component = 0; component < attribute.itemSize; component++) {
+        values[valueOffset + component] =
+          attribute.array[sourceOffset + component];
+      }
+      if (name === "position") {
+        point
+          .fromBufferAttribute(attribute, sourceIndex)
+          .applyMatrix4(mesh.matrixWorld)
+          .sub(origin);
+        values[valueOffset] = point.x;
+        values[valueOffset + 1] = point.y;
+        values[valueOffset + 2] = point.z;
+      } else if (name === "normal") {
+        normal
+          .fromBufferAttribute(attribute, sourceIndex)
+          .applyMatrix3(normalMatrix)
+          .normalize();
+        values[valueOffset] = normal.x;
+        values[valueOffset + 1] = normal.y;
+        values[valueOffset + 2] = normal.z;
+      }
+    }
+    geometry.setAttribute(
+      name,
+      new THREE.BufferAttribute(values, attribute.itemSize, attribute.normalized)
+    );
+  }
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+function splitPlaygroundSwingMesh(pgtGroup, mesh) {
+  const index = mesh.geometry.index;
+  if (!index) {
+    console.error("Playground swing mesh has no indexed geometry.");
+    return [];
+  }
+  const position = mesh.geometry.attributes.position;
+  const parents = new Int32Array(position.count);
+  for (let i = 0; i < parents.length; i++) parents[i] = i;
+  const findRoot = (value) => {
+    let root = value;
+    while (parents[root] !== root) root = parents[root];
+    while (parents[value] !== value) {
+      const next = parents[value];
+      parents[value] = root;
+      value = next;
+    }
+    return root;
+  };
+  const connect = (a, b) => {
+    const rootA = findRoot(a);
+    const rootB = findRoot(b);
+    if (rootA !== rootB) parents[rootB] = rootA;
+  };
+  const triangles = index.array;
+  for (let i = 0; i < triangles.length; i += 3) {
+    connect(triangles[i], triangles[i + 1]);
+    connect(triangles[i + 1], triangles[i + 2]);
+  }
+  const componentsByRoot = new Map();
+  for (let i = 0; i < triangles.length; i += 3) {
+    const root = findRoot(triangles[i]);
+    let component = componentsByRoot.get(root);
+    if (!component) {
+      component = { indices: [], bounds: new THREE.Box3() };
+      componentsByRoot.set(root, component);
+    }
+    for (let corner = 0; corner < 3; corner++) {
+      const vertexIndex = triangles[i + corner];
+      component.indices.push(vertexIndex);
+      component.bounds.expandByPoint(
+        new THREE.Vector3().fromBufferAttribute(position, vertexIndex)
+          .applyMatrix4(mesh.matrixWorld)
+      );
+    }
+  }
+  const components = Array.from(componentsByRoot.values()).map((component) => {
+    const center = component.bounds.getCenter(new THREE.Vector3());
+    const size = component.bounds.getSize(new THREE.Vector3());
+    return { ...component, center, size };
+  });
+  const seatParts = components
+    .filter((component) =>
+      component.center.y > 0.3 &&
+      component.center.y < 0.65 &&
+      component.size.x > 0.35 &&
+      component.size.y < 0.1 &&
+      component.size.z > 0.25
+    )
+    .sort((a, b) => b.indices.length - a.indices.length);
+  const seats = [];
+  for (const part of seatParts) {
+    if (seats.some((seat) =>
+      Math.hypot(part.center.x - seat.center.x, part.center.z - seat.center.z) < 0.25
+    )) continue;
+    seats.push(part);
+  }
+  seats.sort((a, b) => a.center.x - b.center.x);
+  if (seats.length !== 2) {
+    console.error(`Expected 2 playground swing seats, found ${seats.length}.`);
+    return [];
+  }
+  const occupiedSeatIndex = 1;
+  const seat = seats[occupiedSeatIndex];
+  const hangingParts = components.filter((component) =>
+    Math.hypot(
+      component.center.x - seat.center.x,
+      component.center.z - seat.center.z
+    ) < 0.5 &&
+    component.center.y > seat.center.y + 0.4 &&
+    component.center.y < 3.7 &&
+    component.size.y > 2.5 &&
+    component.size.x < 0.12 &&
+    component.size.z < 0.06
+  );
+  const topY = hangingParts.reduce(
+    (highest, part) => Math.max(highest, part.bounds.max.y),
+    3.48
+  );
+  const pivot = new THREE.Group();
+  pivot.position.set(seat.center.x, topY, seat.center.z);
+  pgtGroup.add(pivot);
+  const movingIndices = [];
+  const dynamicComponents = new Set();
+  for (const component of components) {
+    const nearestSeatIndex = seats.reduce((nearest, seat, seatIndex) => {
+      const distance = Math.hypot(
+        component.center.x - seat.center.x,
+        component.center.z - seat.center.z
+      );
+      return distance < nearest.distance
+        ? { index: seatIndex, distance }
+        : nearest;
+    }, { index: -1, distance: Infinity });
+    if (nearestSeatIndex.index !== occupiedSeatIndex) continue;
+    const isHangingPart =
+      nearestSeatIndex.distance < 0.5 &&
+      component.center.y > seat.center.y + 0.4 &&
+      component.center.y < 3.7 &&
+      component.size.y > 2.5 &&
+      component.size.x < 0.12 &&
+      component.size.z < 0.06;
+    const isSeatDetail =
+      nearestSeatIndex.distance < 0.5 &&
+      component.center.y > 0.3 &&
+      component.center.y < 1.1;
+    if (isHangingPart || isSeatDetail) {
+      dynamicComponents.add(component);
+      movingIndices.push(...component.indices);
+    }
+  }
+  const movingMesh = new THREE.Mesh(
+    createWorldGeometryFromIndices(mesh, movingIndices, pivot.position),
+    mesh.material
+  );
+  movingMesh.castShadow = true;
+  movingMesh.receiveShadow = true;
+  pivot.add(movingMesh);
+  const staticIndices = [];
+  for (const component of components) {
+    if (!dynamicComponents.has(component)) {
+      staticIndices.push(...component.indices);
+    }
+  }
+  const staticMesh = new THREE.Mesh(
+    createWorldGeometryFromIndices(mesh, staticIndices, new THREE.Vector3()),
+    mesh.material
+  );
+  staticMesh.castShadow = true;
+  staticMesh.receiveShadow = true;
+  pgtGroup.add(staticMesh);
+  mesh.visible = false;
+  return [{
+    group: pivot,
+    seat,
+    seatOffsetY: seat.center.y - topY,
+    phase: 0,
+    angle: 0
+  }];
+}
+function buildPlaygroundChild(pgtGroup, shirtHex, shortsHex, hairHex, sx, sz, phase) {
+  const group = new THREE.Group();
+  const skinMat = new THREE.MeshStandardMaterial({ color: 16109737, roughness: 0.82 });
+  const shirtMat = new THREE.MeshStandardMaterial({ color: shirtHex, roughness: 0.86 });
+  const shortsMat = new THREE.MeshStandardMaterial({ color: shortsHex, roughness: 0.88 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: hairHex, roughness: 0.9 });
+  const shoeMat = new THREE.MeshStandardMaterial({ color: 16317180, roughness: 0.7 });
+  function makeLeg(x) {
+    const leg = new THREE.Group();
+    leg.position.set(x, 0.52, 0);
+    const pants = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.42, 0.18), shortsMat);
+    pants.position.y = -0.2;
+    pants.castShadow = true;
+    leg.add(pants);
+    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.1, 0.28), shoeMat);
+    shoe.position.set(0, -0.43, 0.04);
+    leg.add(shoe);
+    group.add(leg);
+    return leg;
+  }
+  function makeArm(x) {
+    const arm = new THREE.Group();
+    arm.position.set(x, 1.08, 0);
+    const sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.48, 0.16), shirtMat);
+    sleeve.position.y = -0.24;
+    sleeve.castShadow = true;
+    arm.add(sleeve);
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), skinMat);
+    hand.position.y = -0.5;
+    arm.add(hand);
+    group.add(arm);
+    return arm;
+  }
+  const leftLeg = makeLeg(-0.12);
+  const rightLeg = makeLeg(0.12);
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.56, 0.28), shirtMat);
+  torso.position.y = 0.86;
+  torso.castShadow = true;
+  group.add(torso);
+  const leftArm = makeArm(-0.3);
+  const rightArm = makeArm(0.3);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.23, 12, 10), skinMat);
+  head.position.set(0, 1.38, 0.02);
+  head.castShadow = true;
+  group.add(head);
+  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), hairMat);
+  hair.scale.set(1, 0.65, 1);
+  hair.position.set(0, 1.51, -0.04);
+  group.add(hair);
+  const toyGroup = new THREE.Group();
+  const shovelHandle = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.025, 0.025, 0.38, 6),
+    new THREE.MeshStandardMaterial({ color: 8876920, roughness: 0.92 })
+  );
+  shovelHandle.position.set(0.02, -0.63, 0.1);
+  toyGroup.add(shovelHandle);
+  const shovelBlade = new THREE.Mesh(
+    new THREE.BoxGeometry(0.16, 0.12, 0.04),
+    new THREE.MeshStandardMaterial({ color: 15187866, roughness: 0.7 })
+  );
+  shovelBlade.position.set(0.02, -0.84, 0.1);
+  toyGroup.add(shovelBlade);
+  rightArm.add(toyGroup);
+  const mouth = new THREE.Mesh(
+    new THREE.SphereGeometry(0.055, 8, 6),
+    new THREE.MeshStandardMaterial({ color: 2763306, roughness: 0.9 })
+  );
+  mouth.position.set(0, 1.34, 0.222);
+  mouth.scale.y = 0.18;
+  group.add(mouth);
+  group.position.set(sx, 0, sz);
+  pgtGroup.add(group);
+  return {
+    group,
+    leftLeg,
+    rightLeg,
+    leftArm,
+    rightArm,
+    torso,
+    head,
+    hair,
+    mouth,
+    toyGroup,
+    phase,
+    activity: "wander",
+    baseX: sx,
+    baseY: 0,
+    baseZ: sz,
+    shoutUntil: 0
+  };
+}
 function FallbackComponent() {
   return /* @__PURE__ */ jsx("div", { dir: DIR, lang: LANG, className: "p-5 text-error text-sm font-medium", children: "Произошла ошибка при загрузке 3D-сцены." });
 }
@@ -2268,7 +2546,6 @@ function ArenaGameWidget() {
   const [pointerLocked, setPointerLocked] = useState(false);
   const [mouseLookEnabled, setMouseLookEnabled] = useState(false);
   const [placeholderPreviewUrl, setPlaceholderPreviewUrl] = useState("");
-  const [defaultItemPreviewUrl, setDefaultItemPreviewUrl] = useState("");
   const containerRef = useRef(null);
   const canvasRef = useRef(null);
   const screenRef = useRef("menu");
@@ -2319,6 +2596,10 @@ function ArenaGameWidget() {
   const polyanaSmashedRef = useRef(false);
   const nearPolyanaRef = useRef(false);
   const strollerMomsRef = useRef([]);
+  const playgroundKidsRef = useRef([]);
+  const playgroundSwingPivotsRef = useRef([]);
+  const playgroundCarouselRef = useRef(null);
+  const playgroundVoiceTimerRef = useRef(8);
   const pigeonsRef = useRef([]);
   const pigeonSoundTimerRef = useRef(0);
   const thrownButtsRef = useRef([]);
@@ -2501,6 +2782,36 @@ function ArenaGameWidget() {
       }
       window.speechSynthesis.speak(utterance);
     } catch {
+    }
+  }, []);
+  const speakPlaygroundCry = useCallback((phrase, distance) => {
+    if (
+      typeof window === "undefined" ||
+      !("speechSynthesis" in window) ||
+      typeof SpeechSynthesisUtterance === "undefined" ||
+      window.speechSynthesis.speaking
+    ) {
+      return false;
+    }
+    try {
+      const utterance = new SpeechSynthesisUtterance(phrase);
+      utterance.lang = "ru-RU";
+      utterance.rate = 1.05;
+      utterance.pitch = 1.35;
+      utterance.volume = THREE.MathUtils.clamp(
+        volRef.current / 100 * (1 - distance / 42),
+        0,
+        1
+      );
+      const ruVoice = window.speechSynthesis.getVoices().find(
+        (voice) => voice.lang.toLowerCase().startsWith("ru")
+      );
+      if (ruVoice) utterance.voice = ruVoice;
+      window.speechSynthesis.speak(utterance);
+      return true;
+    } catch (error) {
+      console.error("Could not speak playground voice line.", error);
+      return false;
     }
   }, []);
   useEffect(() => {
@@ -3349,7 +3660,6 @@ function ArenaGameWidget() {
   }, [enterApartmentEntrance, enterPgtLocation, resetArenaSession]);
   useEffect(() => {
     setPlaceholderPreviewUrl(createSanyaImageUrl());
-    setDefaultItemPreviewUrl(createDefaultCigaretteButtDataUrl());
   }, []);
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -5946,11 +6256,171 @@ function ArenaGameWidget() {
     });
     polyanaFeastGroupRef.current = polyanaGroup;
     pgtGroup.add(polyanaGroup);
+    const playgroundCenterX = 42;
+    const playgroundCenterZ = -43;
+    const playgroundGroup = new THREE.Group();
+    playgroundGroup.position.set(playgroundCenterX, 0, playgroundCenterZ);
+    pgtGroup.add(playgroundGroup);
+    const playgroundLoader = new GLTFLoader();
+    playgroundLoader.load(
+      "./playground.glb",
+      (gltf) => {
+        if (isEffectDisposed) return;
+        const modelRoot = gltf.scene;
+        const lampNode = modelRoot.getObjectByName("child_lamp");
+        if (lampNode && lampNode.parent) {
+          lampNode.parent.remove(lampNode);
+        }
+        modelRoot.traverse((object) => {
+          if (!object.isMesh) return;
+          object.castShadow = true;
+          object.receiveShadow = true;
+        });
+        const rawBounds = new THREE.Box3().setFromObject(modelRoot);
+        const rawSize = rawBounds.getSize(new THREE.Vector3());
+        const rawCenter = rawBounds.getCenter(new THREE.Vector3());
+        const modelScale = Math.min(
+          14 / Math.max(rawSize.x, 0.001),
+          12 / Math.max(rawSize.z, 0.001)
+        );
+        modelRoot.scale.setScalar(modelScale);
+        modelRoot.position.set(
+          -rawCenter.x * modelScale,
+          -rawBounds.min.y * modelScale,
+          -rawCenter.z * modelScale
+        );
+        playgroundGroup.add(modelRoot);
+        playgroundGroup.updateMatrixWorld(true);
+        modelRoot.updateMatrixWorld(true);
+
+        const sandboxNode = modelRoot.getObjectByName("child_sandbox");
+        const sandNode = modelRoot.getObjectByName("child_sand");
+        const swingNode = modelRoot.getObjectByName("child_swing");
+        const secondSwingNode = modelRoot.getObjectByName("child_swing2");
+        const swingMesh = swingNode?.getObjectByName("child_swing_swing_0");
+        const carouselMesh = secondSwingNode?.getObjectByName("child_swing2_swing2_0");
+        const getWorldBounds = (object) =>
+          object ? new THREE.Box3().setFromObject(object) : null;
+        const sandboxBounds = getWorldBounds(sandboxNode);
+        const sandBounds = getWorldBounds(sandNode);
+        const swingBounds = getWorldBounds(swingNode);
+        if (!sandboxBounds || !swingBounds || !swingMesh || !carouselMesh) {
+          console.error("Playground model is missing an animated playground part.");
+          return;
+        }
+        const sandboxCenter = sandboxBounds.getCenter(new THREE.Vector3());
+        playgroundSwingPivotsRef.current = splitPlaygroundSwingMesh(
+          pgtGroup,
+          swingMesh
+        );
+        if (playgroundSwingPivotsRef.current.length === 0) return;
+        const carouselPosition = secondSwingNode.getWorldPosition(
+          new THREE.Vector3()
+        );
+        const carouselSpinner = new THREE.Group();
+        carouselSpinner.position.copy(carouselPosition);
+        pgtGroup.add(carouselSpinner);
+        pgtGroup.updateMatrixWorld(true);
+        carouselSpinner.attach(carouselMesh);
+        playgroundCarouselRef.current = carouselSpinner;
+
+        const occupiedSwing = playgroundSwingPivotsRef.current[1] ||
+          playgroundSwingPivotsRef.current[0];
+        const swingChild = buildPlaygroundChild(
+          pgtGroup,
+          15187866,
+          2555578,
+          5398637,
+          occupiedSwing.seat.center.x,
+          occupiedSwing.seat.center.z,
+          0.4
+        );
+        swingChild.activity = "swing";
+        swingChild.swingPivot = occupiedSwing;
+        occupiedSwing.group.attach(swingChild.group);
+        swingChild.group.position.set(
+          0,
+          occupiedSwing.seat.bounds.max.y -
+            occupiedSwing.group.position.y -
+            0.105,
+          0
+        );
+        swingChild.group.scale.setScalar(0.45);
+        swingChild.torso.position.y = 0.56;
+        swingChild.head.position.y = 1.04;
+        swingChild.hair.position.y = 1.17;
+        swingChild.mouth.position.y = 0.98;
+        swingChild.leftArm.position.y = 0.8;
+        swingChild.rightArm.position.y = 0.8;
+        swingChild.leftLeg.rotation.x = -1.15;
+        swingChild.rightLeg.rotation.x = -1.15;
+        swingChild.toyGroup.visible = false;
+
+        const sandboxChild = buildPlaygroundChild(
+          pgtGroup,
+          16763955,
+          7048782,
+          7877903,
+          sandboxCenter.x,
+          sandboxCenter.z,
+          2.2
+        );
+        sandboxChild.activity = "sandbox";
+        sandboxChild.baseX = sandboxCenter.x;
+        sandboxChild.baseY = (sandBounds || sandboxBounds).max.y - 0.02;
+        sandboxChild.baseZ = sandboxCenter.z;
+        sandboxChild.group.position.set(
+          sandboxChild.baseX,
+          sandboxChild.baseY,
+          sandboxChild.baseZ
+        );
+        sandboxChild.toyGroup.visible = true;
+        sandboxChild.leftLeg.position.y = 0.28;
+        sandboxChild.rightLeg.position.y = 0.28;
+        sandboxChild.leftLeg.rotation.x = -0.9;
+        sandboxChild.rightLeg.rotation.x = -0.9;
+        sandboxChild.group.scale.set(0.68, 0.55, 0.68);
+        sandboxChild.torso.position.y = 0.42;
+        sandboxChild.head.position.y = 0.78;
+        sandboxChild.hair.position.y = 0.9;
+        sandboxChild.mouth.position.y = 0.71;
+        sandboxChild.leftArm.position.y = 0.7;
+        sandboxChild.rightArm.position.y = 0.7;
+
+        const carouselChild = buildPlaygroundChild(
+          pgtGroup,
+          5763712,
+          15817760,
+          3359061,
+          carouselPosition.x + 0.8,
+          carouselPosition.z,
+          4.1
+        );
+        carouselSpinner.add(carouselChild.group);
+        carouselChild.group.position.set(0.78, 0.6, 0);
+        carouselChild.activity = "carousel";
+        carouselChild.group.scale.setScalar(0.58);
+        carouselChild.torso.position.y = 0.76;
+        carouselChild.head.position.y = 1.2;
+        carouselChild.hair.position.y = 1.33;
+        carouselChild.mouth.position.y = 1.12;
+        carouselChild.leftLeg.rotation.x = -1.4;
+        carouselChild.rightLeg.rotation.x = -1.4;
+        carouselChild.leftArm.rotation.x = -0.65;
+        carouselChild.rightArm.rotation.x = -0.65;
+        carouselChild.toyGroup.visible = false;
+        playgroundKidsRef.current = [swingChild, sandboxChild, carouselChild];
+      },
+      undefined,
+      (error) => console.error("Failed to load playground.glb:", error)
+    );
     strollerMomsRef.current = [
       buildStrollerMom(pgtGroup, 15485081, 165063, "z", -swOffset, -38, 38, 1, 0),
       buildStrollerMom(pgtGroup, 9133302, 14753096, "z", swOffset, -38, 38, -1, 1.7),
       buildStrollerMom(pgtGroup, 1357990, 16096779, "x", -swOffset, -38, 38, 1, 3.1),
-      buildStrollerMom(pgtGroup, 16347926, 3900150, "x", swOffset, -38, 38, -1, 4.4)
+      buildStrollerMom(pgtGroup, 16347926, 3900150, "x", swOffset, -38, 38, -1, 4.4),
+      buildStrollerMom(pgtGroup, 15485081, 165063, "z", playgroundCenterX - 7.8, playgroundCenterZ - 4, playgroundCenterZ + 4, 1, 0.8),
+      buildStrollerMom(pgtGroup, 9133302, 14753096, "z", playgroundCenterX + 7.8, playgroundCenterZ - 4, playgroundCenterZ + 4, -1, 2.6)
     ];
     const pigeonBodyMat = new THREE.MeshStandardMaterial({
       color: 6583435,
@@ -6354,7 +6824,6 @@ function ArenaGameWidget() {
       [-12, -38, "birch"],
       [12, -38, "oak"],
       [-47, -42, "oak"],
-      [47, -42, "birch"],
       [-47, 42, "birch"],
       [47, 42, "oak"],
       [-18, -46, "birch"],
@@ -6439,7 +6908,7 @@ function ArenaGameWidget() {
     const shrubPositions = [
       [-16, -18], [16, -18], [-16, 18], [16, 18],
       [-45, -9], [45, -9], [-45, 9], [45, 9],
-      [-18, -44], [-38, -42], [38, -42],
+      [-18, -44], [-38, -42],
       [-45, 42], [45, 42], [-18, 44]
     ];
     const litterGeometry = new THREE.DodecahedronGeometry(0.15, 0);
@@ -7363,6 +7832,120 @@ function ArenaGameWidget() {
           if (nearPolyanaRef.current !== isNearPolyana) {
             nearPolyanaRef.current = isNearPolyana;
             setNearPolyana(isNearPolyana);
+          }
+          const playgroundDistance = Math.hypot(
+            p.x - playgroundCenterX,
+            p.z - playgroundCenterZ
+          );
+          if (locationRef.current === "pgt") {
+            if (playgroundDistance <= 38) {
+              playgroundVoiceTimerRef.current -= dt;
+              if (playgroundVoiceTimerRef.current <= 0) {
+                const kids = playgroundKidsRef.current;
+                const kid = kids[Math.floor(Math.random() * kids.length)];
+                const phrases = ["ГОЛДА!", "ПАНТЕРА!", "КОЧ КОЧ!"];
+                const phrase = phrases[Math.floor(Math.random() * phrases.length)];
+                if (kid && speakPlaygroundCry(phrase, playgroundDistance)) {
+                  kid.shoutUntil = elapsed + 1.7;
+                  playgroundVoiceTimerRef.current = 9 + Math.random() * 8;
+                } else {
+                  playgroundVoiceTimerRef.current = 1.25;
+                }
+              }
+            } else {
+              playgroundVoiceTimerRef.current = Math.min(
+                playgroundVoiceTimerRef.current,
+                1.25
+              );
+            }
+          }
+          for (const swing of playgroundSwingPivotsRef.current) {
+            swing.angle = Math.sin(elapsed * 1.65 + swing.phase) * 0.42;
+            swing.group.rotation.x = swing.angle;
+          }
+          if (playgroundCarouselRef.current) {
+            playgroundCarouselRef.current.rotation.y = elapsed * 0.55;
+          }
+          for (const kid of playgroundKidsRef.current) {
+            const shouting = elapsed < kid.shoutUntil;
+            const motion = elapsed * 1.8 + kid.phase;
+            if (kid.activity === "swing") {
+              const swing = kid.swingPivot.angle;
+              kid.group.rotation.x = 0;
+              kid.group.scale.setScalar(0.45);
+              kid.torso.position.y = 0.56;
+              kid.head.position.y = 1.04;
+              kid.hair.position.y = 1.17;
+              kid.mouth.position.y = 0.98;
+              kid.leftArm.position.y = 0.8;
+              kid.rightArm.position.y = 0.8;
+              kid.leftLeg.rotation.x = -1.15 + swing * 0.28;
+              kid.rightLeg.rotation.x = -1.15 + swing * 0.28;
+              kid.leftArm.rotation.x = -0.8 - swing * 0.2;
+              kid.rightArm.rotation.x = -0.8 + swing * 0.2;
+            } else if (kid.activity === "sandbox") {
+              const digging = Math.sin(elapsed * 3 + kid.phase);
+              kid.group.position.set(kid.baseX, kid.baseY, kid.baseZ);
+              kid.group.rotation.x = 0;
+              kid.group.scale.set(0.68, 0.55, 0.68);
+              kid.torso.position.y = 0.42;
+              kid.torso.rotation.x = 0.1;
+              kid.head.position.y = 0.78;
+              kid.hair.position.y = 0.9;
+              kid.mouth.position.y = 0.71;
+              kid.leftLeg.position.y = 0.28;
+              kid.rightLeg.position.y = 0.28;
+              kid.leftLeg.rotation.x = -0.9;
+              kid.rightLeg.rotation.x = -0.9;
+              kid.leftArm.position.y = 0.7;
+              kid.rightArm.position.y = 0.7;
+              kid.leftArm.rotation.x = -0.7 + digging * 0.35;
+              kid.rightArm.rotation.x = -1.1 + Math.max(0, digging) * 0.75;
+              kid.rightArm.rotation.z = Math.sin(elapsed * 3 + kid.phase) * 0.18;
+            } else if (kid.activity === "carousel") {
+              kid.group.scale.setScalar(0.58);
+              kid.torso.position.y = 0.76;
+              kid.torso.rotation.x = 0;
+              kid.head.position.y = 1.2;
+              kid.hair.position.y = 1.33;
+              kid.mouth.position.y = 1.12;
+              kid.leftLeg.rotation.x = -1.4;
+              kid.rightLeg.rotation.x = -1.4;
+              kid.leftArm.rotation.x = -0.65;
+              kid.rightArm.rotation.x = -0.65;
+            } else {
+              const pathPhase = elapsed * 0.65 + kid.phase;
+              const walkX = Math.cos(pathPhase) * 0.75;
+              const walkZ = Math.sin(pathPhase) * 0.75;
+              const stepSwing = Math.sin(elapsed * 5 + kid.phase) * 0.42;
+              kid.group.position.set(
+                kid.baseX + walkX,
+                Math.abs(Math.sin(elapsed * 5 + kid.phase)) * 0.035,
+                kid.baseZ + walkZ
+              );
+              kid.group.rotation.x = 0;
+              kid.group.rotation.y = Math.atan2(-walkX, walkZ);
+              kid.group.scale.setScalar(1);
+              kid.torso.position.y = 0.86;
+              kid.torso.rotation.x = 0;
+              kid.head.position.y = 1.38;
+              kid.hair.position.y = 1.51;
+              kid.leftLeg.rotation.x = stepSwing;
+              kid.rightLeg.rotation.x = -stepSwing;
+              kid.leftArm.rotation.x = -stepSwing * 0.65;
+              kid.rightArm.rotation.x = stepSwing * 0.65;
+            }
+            if (shouting && kid.activity !== "carousel") {
+              kid.group.rotation.y = Math.atan2(
+                p.x - kid.group.position.x,
+                p.z - kid.group.position.z
+              );
+              kid.leftArm.rotation.x = -1.7;
+              kid.rightArm.rotation.x = -1.45;
+            }
+            kid.mouth.scale.y = shouting
+              ? 0.18 + (Math.sin(elapsed * 18) * 0.5 + 0.5) * 0.62
+              : 0.18;
           }
           for (const mom of strollerMomsRef.current) {
             const curPos = mom.axis === "x" ? mom.x : mom.z;
@@ -8484,7 +9067,8 @@ function ArenaGameWidget() {
     playPigeonCooTone,
     playRespectSound,
     playTableCrashTone,
-    speakNextbotPhrase
+    speakNextbotPhrase,
+    speakPlaygroundCry
   ]);
   const handleBuyGazyava = useCallback(() => {
     if (hryvniaCountRef.current < GAZYAVA_PRICE_HRYVNIA) {
@@ -9192,40 +9776,6 @@ function ArenaGameWidget() {
                 ]
               }
             ),
-            /* @__PURE__ */ jsxs("div", { className: "flex items-center gap-3 p-2 rounded-lg border border-border bg-muted/40", children: [
-              /* @__PURE__ */ jsx("div", { className: "w-12 h-12 rounded-md overflow-hidden border border-border bg-background shrink-0 flex items-center justify-center", children: placeholderPreviewUrl && /* @__PURE__ */ jsx(
-                "img",
-                {
-                  src: placeholderPreviewUrl,
-                  alt: "Предпросмотр спрайта Сани",
-                  className: "w-full h-full object-cover"
-                }
-              ) }),
-              /* @__PURE__ */ jsxs("div", { className: "flex flex-col gap-1 min-w-0 flex-1", children: [
-                /* @__PURE__ */ jsxs("div", { className: "flex items-center justify-between gap-1.5", children: [
-                  /* @__PURE__ */ jsx("span", { className: "text-xs font-medium text-muted-foreground truncate", children: "Саня" }),
-                  /* @__PURE__ */ jsx(Badge, { variant: "secondary", children: "Фото в игре" })
-                ] }),
-                /* @__PURE__ */ jsx("span", { className: "text-xs text-muted-foreground", children: "Портрет охотника на арене" })
-              ] })
-            ] }),
-            /* @__PURE__ */ jsxs("div", { className: "flex items-center gap-3 p-2 rounded-lg border border-border bg-muted/40", children: [
-              /* @__PURE__ */ jsx("div", { className: "w-12 h-12 rounded-md overflow-hidden border border-border bg-background shrink-0 flex items-center justify-center", children: defaultItemPreviewUrl && /* @__PURE__ */ jsx(
-                "img",
-                {
-                  src: defaultItemPreviewUrl,
-                  alt: "Предпросмотр картинки окурка",
-                  className: "w-full h-full object-cover"
-                }
-              ) }),
-              /* @__PURE__ */ jsxs("div", { className: "flex flex-col gap-1 min-w-0 flex-1", children: [
-                /* @__PURE__ */ jsxs("div", { className: "flex items-center justify-between gap-1.5", children: [
-                  /* @__PURE__ */ jsx("span", { className: "text-xs font-medium text-muted-foreground truncate", children: "Окурки (предметы)" }),
-                  /* @__PURE__ */ jsx(Badge, { variant: "secondary", children: "Стандарт" })
-                ] }),
-                /* @__PURE__ */ jsx("span", { className: "text-xs text-muted-foreground", children: "Оригинальная модель окурка" })
-              ] })
-            ] }),
             /* @__PURE__ */ jsxs(
               Button,
               {
