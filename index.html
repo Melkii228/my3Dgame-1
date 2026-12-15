@@ -2714,6 +2714,14 @@ function ArenaGameWidget() {
   const obstaclesRef = useRef([]);
   const rampsRef = useRef([]);
   const audioCtxRef = useRef(null);
+  const musicPlaybackRef = useRef({
+    gain: null,
+    buffers: Object.create(null),
+    pending: Object.create(null),
+    source: null,
+    currentTrack: null,
+    desiredTrack: null
+  });
   const nextbotMeshRef = useRef(null);
   const nextbotRef = useRef({
     x: NEXTBOT_SPAWN_CANDIDATES[0].x,
@@ -2820,6 +2828,135 @@ function ArenaGameWidget() {
   useEffect(() => {
     volRef.current = volume;
   }, [volume]);
+  useEffect(() => {
+    const Context = window.AudioContext || window.webkitAudioContext;
+    if (!Context) {
+      console.error("Web Audio API is unavailable; game music cannot play.");
+      return;
+    }
+    if (!audioCtxRef.current) audioCtxRef.current = new Context();
+    const context = audioCtxRef.current;
+    const music = musicPlaybackRef.current;
+    if (!music.gain) {
+      music.gain = context.createGain();
+      music.gain.connect(context.destination);
+    }
+
+    let activeTrack = null;
+    if (screen !== "playing") {
+      activeTrack = "menu";
+    } else if (caughtByNextbot) {
+      if (caughtReason === "sanya" || caughtReason === "gopniks") {
+        activeTrack = "caught";
+      }
+    } else if (grandmaBossActive) {
+      activeTrack = "grandma";
+    }
+    music.desiredTrack = activeTrack;
+
+    const stopTrack = () => {
+      if (!music.source) return;
+      music.source.onended = null;
+      music.source.stop();
+      music.source.disconnect();
+      music.source = null;
+      music.currentTrack = null;
+    };
+    if (music.currentTrack !== activeTrack) stopTrack();
+    music.gain.gain.setTargetAtTime(volume / 100, context.currentTime, 0.02);
+
+    const sources = {
+      menu: "./audio/gaziava.mp3",
+      caught: "./audio/da-eto-ne-ia-penisy.mp3",
+      grandma: "./audio/uroboros-beskonechnaia-zmeia.mp3"
+    };
+    const loadTrack = (name) => {
+      if (music.buffers[name]) return Promise.resolve(music.buffers[name]);
+      if (music.pending[name]) return music.pending[name];
+      music.pending[name] = fetch(sources[name])
+        .then((response) => {
+          if (!response.ok) {
+            throw new Error(`Music request failed with status ${response.status}.`);
+          }
+          return response.arrayBuffer();
+        })
+        .then((data) => context.decodeAudioData(data))
+        .then((buffer) => {
+          music.buffers[name] = buffer;
+          delete music.pending[name];
+          return buffer;
+        })
+        .catch((error) => {
+          delete music.pending[name];
+          console.error(`Could not load the ${name} music track.`, error);
+          throw error;
+        });
+      return music.pending[name];
+    };
+    const startTrack = (name) => {
+      if (
+        music.desiredTrack !== name ||
+        music.currentTrack === name ||
+        context.state !== "running" ||
+        !music.buffers[name]
+      ) {
+        return;
+      }
+      const source = context.createBufferSource();
+      source.buffer = music.buffers[name];
+      source.loop = name !== "caught";
+      source.connect(music.gain);
+      source.onended = () => {
+        if (music.source !== source) return;
+        source.disconnect();
+        music.source = null;
+        music.currentTrack = null;
+      };
+      music.source = source;
+      music.currentTrack = name;
+      source.start();
+    };
+    const prepareTrack = (name) => {
+      if (!name) return;
+      loadTrack(name)
+        .then(() => startTrack(name))
+        .catch(() => {});
+    };
+    const resumeActiveTrack = () => {
+      if (!activeTrack || music.desiredTrack !== activeTrack) return;
+      if (context.state === "suspended") {
+        context.resume()
+          .then(() => startTrack(activeTrack))
+          .catch((error) => {
+            if (error.name !== "NotAllowedError" && error.name !== "AbortError") {
+              console.error("Could not start game music.", error);
+            }
+          });
+      } else {
+        startTrack(activeTrack);
+      }
+    };
+    if (activeTrack) {
+      prepareTrack(activeTrack);
+      resumeActiveTrack();
+    }
+    document.addEventListener("pointerdown", resumeActiveTrack);
+    document.addEventListener("keydown", resumeActiveTrack);
+    return () => {
+      document.removeEventListener("pointerdown", resumeActiveTrack);
+      document.removeEventListener("keydown", resumeActiveTrack);
+    };
+  }, [screen, caughtByNextbot, caughtReason, grandmaBossActive, volume]);
+  useEffect(() => () => {
+    const music = musicPlaybackRef.current;
+    if (music.source) {
+      music.source.onended = null;
+      music.source.stop();
+      music.source.disconnect();
+      music.source = null;
+      music.currentTrack = null;
+    }
+  }, []);
   useEffect(() => {
     qualRef.current = quality;
     const renderer = rendererRef.current;
