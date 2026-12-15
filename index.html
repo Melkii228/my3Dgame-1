@@ -1400,6 +1400,17 @@ const GOPNIK_ALERT_RADIUS = 13.5;
 const GOPNIK_CATCH_RADIUS = 1.45;
 const GOPNIK_PATROL_SPEED = 2.6;
 const GOPNIK_CHASE_SPEED = 11.4;
+const GOPNIK_COLLISION_RADIUS = 1.6;
+const GOPNIK_VOICE_SOURCES = {
+  alert: "./audio/gopnik/gopnik-voice-01.mp3",
+  chaseCall: "./audio/gopnik/gopnik-voice-02.mp3",
+  chaseQuestion: "./audio/gopnik/gopnik-voice-03.mp3",
+  chaseAgain: "./audio/gopnik/gopnik-voice-04.mp3",
+  scare: "./audio/gopnik/gopnik-voice-05.mp3",
+  missionComplete: "./audio/gopnik/gopnik-voice-06.mp3",
+  friend: "./audio/gopnik/gopnik-voice-07.mp3",
+  shortChase: "./audio/gopnik/gopnik-voice-08.mp3"
+};
 const KHRUMKA_PRICE = 12;
 const MOPED_PRICE = 15;
 const DEV_MODE_BUTTS = 30;
@@ -1953,12 +1964,114 @@ function buildStrollerMom(pgtGroup, coatHex, strollerHex, axis, fixedCoord, minP
     rightLeg,
     x: sx,
     z: sz,
+    homeX: sx,
+    homeZ: sz,
     axis,
     dir,
     minPos,
     maxPos,
     speed: 1.55,
+    fallTimer: 0,
+    hasStroller: true,
     phase
+  };
+}
+function buildSidewalkWalker(pgtGroup, shirtHex, pantsHex, axis, fixedCoord, minPos, maxPos, dir, phase, speed) {
+  const root = new THREE.Group();
+  const bodyPivot = new THREE.Group();
+  const skinMat = new THREE.MeshStandardMaterial({
+    color: 16109737,
+    roughness: 0.78
+  });
+  const shirtMat = new THREE.MeshStandardMaterial({
+    color: shirtHex,
+    roughness: 0.82
+  });
+  const pantsMat = new THREE.MeshStandardMaterial({
+    color: pantsHex,
+    roughness: 0.88
+  });
+  const shoeMat = new THREE.MeshStandardMaterial({
+    color: 2105376,
+    roughness: 0.76
+  });
+  bodyPivot.position.y = 0.9;
+  root.add(bodyPivot);
+  function makeLimb(side, y, material, width, height, depth, offsetX = side * 0.14) {
+    const pivot = new THREE.Group();
+    pivot.position.set(offsetX, y, 0);
+    const limb = new THREE.Mesh(
+      new THREE.BoxGeometry(width, height, depth),
+      material
+    );
+    limb.position.y = -height / 2;
+    limb.castShadow = true;
+    pivot.add(limb);
+    bodyPivot.add(pivot);
+    return pivot;
+  }
+  const leftLeg = makeLimb(-1, -0.08, pantsMat, 0.2, 0.72, 0.22);
+  const rightLeg = makeLimb(1, -0.08, pantsMat, 0.2, 0.72, 0.22);
+  [-1, 1].forEach((side) => {
+    const shoe = new THREE.Mesh(
+      new THREE.BoxGeometry(0.22, 0.12, 0.32),
+      shoeMat
+    );
+    shoe.position.set(side * 0.14, -0.8, 0.04);
+    shoe.castShadow = true;
+    bodyPivot.add(shoe);
+  });
+  const torso = new THREE.Mesh(
+    new THREE.BoxGeometry(0.52, 0.68, 0.3),
+    shirtMat
+  );
+  torso.position.y = 0.3;
+  torso.castShadow = true;
+  bodyPivot.add(torso);
+  const leftArm = makeLimb(-1, 0.56, shirtMat, 0.15, 0.58, 0.18, -0.32);
+  const rightArm = makeLimb(1, 0.56, shirtMat, 0.15, 0.58, 0.18, 0.32);
+  const head = new THREE.Mesh(
+    new THREE.SphereGeometry(0.19, 12, 10),
+    skinMat
+  );
+  head.position.y = 0.86;
+  head.castShadow = true;
+  bodyPivot.add(head);
+  const hair = new THREE.Mesh(
+    new THREE.SphereGeometry(0.195, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2),
+    shoeMat
+  );
+  hair.position.y = 0.89;
+  bodyPivot.add(hair);
+  const startPos = (minPos + maxPos) * 0.5 + Math.sin(phase * 1.7) * 16;
+  const sx = axis === "x" ? startPos : fixedCoord;
+  const sz = axis === "z" ? startPos : fixedCoord;
+  root.position.set(sx, 0.07, sz);
+  root.rotation.y = axis === "x"
+    ? dir > 0 ? Math.PI / 2 : -Math.PI / 2
+    : dir > 0 ? 0 : Math.PI;
+  pgtGroup.add(root);
+  return {
+    group: root,
+    bodyPivot,
+    leftLeg,
+    rightLeg,
+    leftArm,
+    rightArm,
+    x: sx,
+    z: sz,
+    homeX: sx,
+    homeZ: sz,
+    axis,
+    dir,
+    minPos,
+    maxPos,
+    speed,
+    phase,
+    fallTimer: 0,
+    knockVx: 0,
+    knockVz: 0,
+    fallRoll: 1
   };
 }
 function buildNeforCharacter(pgtGroup, hairHex, hoodieHex, sx, sz, phase) {
@@ -2583,6 +2696,9 @@ function ArenaGameWidget() {
     z: 0,
     heading: Math.PI / 2,
     waypointIdx: 1,
+    path: [],
+    pathIndex: 0,
+    pathTarget: null,
     speechTimer: 0,
     stepTimer: 0,
     shoutTimer: 0,
@@ -2596,6 +2712,7 @@ function ArenaGameWidget() {
   const polyanaSmashedRef = useRef(false);
   const nearPolyanaRef = useRef(false);
   const strollerMomsRef = useRef([]);
+  const sidewalkPedestriansRef = useRef([]);
   const playgroundKidsRef = useRef([]);
   const playgroundSwingPivotsRef = useRef([]);
   const playgroundCarouselRef = useRef(null);
@@ -2714,6 +2831,13 @@ function ArenaGameWidget() {
   const obstaclesRef = useRef([]);
   const rampsRef = useRef([]);
   const audioCtxRef = useRef(null);
+  const gopnikVoiceRef = useRef({
+    gain: null,
+    buffers: Object.create(null),
+    pending: Object.create(null),
+    source: null,
+    requestId: 0
+  });
   const musicPlaybackRef = useRef({
     gain: null,
     buffers: Object.create(null),
@@ -2792,6 +2916,113 @@ function ArenaGameWidget() {
     } catch {
     }
   }, []);
+  const stopGopnikVoice = useCallback(() => {
+    const voice = gopnikVoiceRef.current;
+    voice.requestId += 1;
+    if (!voice.source) return;
+    voice.source.onended = null;
+    voice.source.stop();
+    voice.source.disconnect();
+    voice.source = null;
+  }, []);
+  const playGopnikVoice = useCallback((clipKey) => {
+    if (typeof window === "undefined" || volRef.current <= 0) return;
+    const sourcePath = GOPNIK_VOICE_SOURCES[clipKey];
+    if (!sourcePath) {
+      console.error(`Unknown gopnik voice clip "${clipKey}".`);
+      return;
+    }
+    const Context = window.AudioContext || window.webkitAudioContext;
+    if (!Context) {
+      console.error("Web Audio API is unavailable; gopnik voices cannot play.");
+      return;
+    }
+    if (!audioCtxRef.current) audioCtxRef.current = new Context();
+    const context = audioCtxRef.current;
+    const voice = gopnikVoiceRef.current;
+    if (!voice.gain) {
+      voice.gain = context.createGain();
+      voice.gain.connect(context.destination);
+    }
+    voice.gain.gain.setTargetAtTime(
+      THREE.MathUtils.clamp(volRef.current / 100, 0, 1),
+      context.currentTime,
+      0.02
+    );
+
+    stopGopnikVoice();
+    const requestId = ++voice.requestId;
+
+    const loadClip = () => {
+      if (voice.buffers[clipKey]) {
+        return Promise.resolve(voice.buffers[clipKey]);
+      }
+      if (!voice.pending[clipKey]) {
+        voice.pending[clipKey] = fetch(sourcePath)
+          .then((response) => {
+            if (!response.ok) {
+              throw new Error(`Voice request failed with status ${response.status}.`);
+            }
+            return response.arrayBuffer();
+          })
+          .then((data) => context.decodeAudioData(data))
+          .then((buffer) => {
+            voice.buffers[clipKey] = buffer;
+            voice.pending[clipKey] = null;
+            return buffer;
+          })
+          .catch((error) => {
+            voice.pending[clipKey] = null;
+            throw error;
+          });
+      }
+      return voice.pending[clipKey];
+    };
+    const startClip = () => {
+      loadClip()
+        .then((buffer) => {
+          if (
+            requestId !== voice.requestId ||
+            context.state !== "running"
+          ) {
+            return;
+          }
+          const source = context.createBufferSource();
+          source.buffer = buffer;
+          source.connect(voice.gain);
+          source.onended = () => {
+            if (voice.source !== source) return;
+            source.disconnect();
+            voice.source = null;
+          };
+          voice.source = source;
+          source.start();
+        })
+        .catch((error) => {
+          console.error(
+            `Could not play gopnik voice clip ${sourcePath}.`,
+            error
+          );
+        });
+    };
+    if (context.state === "suspended") {
+      context.resume()
+        .then(startClip)
+        .catch((error) => {
+          if (error.name !== "NotAllowedError" && error.name !== "AbortError") {
+            console.error("Could not start gopnik voice playback.", error);
+          }
+        });
+    } else {
+      startClip();
+    }
+  }, [stopGopnikVoice]);
+  useEffect(() => {
+    if (screen !== "playing" || caughtByNextbot) {
+      stopGopnikVoice();
+    }
+  }, [screen, caughtByNextbot, stopGopnikVoice]);
+  useEffect(() => () => stopGopnikVoice(), [stopGopnikVoice]);
   const speakPlaygroundCry = useCallback((phrase, distance) => {
     if (
       typeof window === "undefined" ||
@@ -3474,6 +3705,9 @@ function ArenaGameWidget() {
     g.z = 0;
     g.heading = Math.PI / 2;
     g.waypointIdx = 1;
+    g.path = [];
+    g.pathIndex = 0;
+    g.pathTarget = null;
     g.speechTimer = 0;
     g.stepTimer = 0;
     g.shoutTimer = 0;
@@ -6316,6 +6550,15 @@ function ArenaGameWidget() {
     tableCrate.castShadow = true;
     tableCrate.receiveShadow = true;
     registerTableProp(tableCrate);
+    pgtObstacles.push({
+      x: POLYANA_CENTER_X,
+      y: 0.28,
+      z: POLYANA_CENTER_Z,
+      w: 1.65,
+      h: 0.56,
+      d: 2.05,
+      kind: "polyanaTable"
+    });
     const newspaperSheet = new THREE.Mesh(
       new THREE.BoxGeometry(1.36, 0.02, 1.74),
       newspaperMat
@@ -6558,6 +6801,16 @@ function ArenaGameWidget() {
       buildStrollerMom(pgtGroup, 16347926, 3900150, "x", swOffset, -38, 38, -1, 4.4),
       buildStrollerMom(pgtGroup, 15485081, 165063, "z", playgroundCenterX - 7.8, playgroundCenterZ - 4, playgroundCenterZ + 4, 1, 0.8),
       buildStrollerMom(pgtGroup, 9133302, 14753096, "z", playgroundCenterX + 7.8, playgroundCenterZ - 4, playgroundCenterZ + 4, -1, 2.6)
+    ];
+    sidewalkPedestriansRef.current = [
+      buildSidewalkWalker(pgtGroup, 0x2563eb, 0x334155, "z", -swOffset + 0.7, -38, 38, 1, 0.4, 1.25),
+      buildSidewalkWalker(pgtGroup, 0xdc2626, 0x1e293b, "z", -swOffset - 0.7, -38, 38, -1, 1.3, 1.4),
+      buildSidewalkWalker(pgtGroup, 0x16a34a, 0x475569, "z", swOffset - 0.7, -38, 38, 1, 2.2, 1.15),
+      buildSidewalkWalker(pgtGroup, 0xd97706, 0x334155, "z", swOffset + 0.7, -38, 38, -1, 3.1, 1.3),
+      buildSidewalkWalker(pgtGroup, 0x7c3aed, 0x1e293b, "x", -swOffset + 0.7, -38, 38, -1, 4.2, 1.2),
+      buildSidewalkWalker(pgtGroup, 0x0891b2, 0x475569, "x", -swOffset - 0.7, -38, 38, 1, 5.1, 1.35),
+      buildSidewalkWalker(pgtGroup, 0xdb2777, 0x334155, "x", swOffset - 0.7, -38, 38, 1, 6.2, 1.25),
+      buildSidewalkWalker(pgtGroup, 0x65a30d, 0x1e293b, "x", swOffset + 0.7, -38, 38, -1, 7.1, 1.4)
     ];
     const pigeonBodyMat = new THREE.MeshStandardMaterial({
       color: 6583435,
@@ -7290,35 +7543,34 @@ function ArenaGameWidget() {
       if (nearPolyanaRef.current && gopniksRef.current.state === "feasting" && !polyanaSmashedRef.current) {
         const hasTreat = khrumkaBoughtRef.current || gazyavaCountRef.current > 0 || kirikiCountRef.current > 0;
         if (hasTreat) {
-          let treatLabel = "хрумка";
           if (gazyavaCountRef.current > 0 && kirikiCountRef.current > 0) {
             gazyavaCountRef.current -= 1;
             kirikiCountRef.current -= 1;
             setGazyavaCount(gazyavaCountRef.current);
             setKirikiCount(kirikiCountRef.current);
-            treatLabel = "газява и кирики из ларька";
           } else if (gazyavaCountRef.current > 0) {
             gazyavaCountRef.current -= 1;
             setGazyavaCount(gazyavaCountRef.current);
-            treatLabel = "холодная газява из ларька";
           } else if (kirikiCountRef.current > 0) {
             kirikiCountRef.current -= 1;
             setKirikiCount(kirikiCountRef.current);
-            treatLabel = "кирики из ларька";
           } else {
             khrumkaBoughtRef.current = false;
             setKhrumkaBought(false);
           }
           gopniksRef.current.state = "allies_hunting";
           gopniksRef.current.waypointIdx = 0;
+          gopniksRef.current.path = [];
+          gopniksRef.current.pathIndex = 0;
+          gopniksRef.current.pathTarget = null;
           gopniksRef.current.shoutTimer = 0.2;
           setGopnikState("allies_hunting");
           playerRef.current.score += 1200;
           setScore(playerRef.current.score);
           playPickupTone(16);
-          const friendShout = `Опа, ${treatLabel} от души, братан! Теперь ты свой. Погнали во двор шугать нефоров!`;
+          const friendShout = "Опа, от души, братан! Теперь ты свой. Погнали во дворы шугать нефоров и газяву пить!";
           setSubtitleText(`Ровные пацаны: «${friendShout}»`);
-          speakNextbotPhrase(friendShout);
+          playGopnikVoice("friend");
           return;
         } else {
           const needKhrumka = "Без подгона к столу не подходи! Возьми газяву или кирики в ларьке за гривны.";
@@ -7671,7 +7923,7 @@ function ArenaGameWidget() {
       t = THREE.MathUtils.clamp(t, 0, 1);
       return r.yStart + t * (r.yEnd - r.yStart);
     };
-    const resolveHorizontalCollisions = (px, pz, feetY, radius = PLAYER_RADIUS, bodyHeight = EYE_HEIGHT, allowExitPassage = false) => {
+    const resolveHorizontalCollisions = (px, pz, feetY, radius = PLAYER_RADIUS, bodyHeight = EYE_HEIGHT, allowExitPassage = false, allowTableImpact = false) => {
       let nx = THREE.MathUtils.clamp(
         px,
         -ARENA_HALF + radius,
@@ -7689,6 +7941,12 @@ function ArenaGameWidget() {
         );
       }
       for (const box of obstaclesRef.current) {
+        if (
+          box.kind === "polyanaTable" &&
+          (allowTableImpact || polyanaSmashedRef.current || !polyanaFeastGroupRef.current?.visible)
+        ) {
+          continue;
+        }
         const topY = box.y + box.h / 2;
         const botY = box.y - box.h / 2;
         if (feetY >= topY - 0.16 || feetY + bodyHeight <= botY) {
@@ -7744,6 +8002,176 @@ function ArenaGameWidget() {
         else nz = maxZ;
       }
       return { x: nx, z: nz };
+    };
+    const findGopnikPath = (startX, startZ, targetX, targetZ, goalRadius) => {
+      const gridStep = 1.5;
+      const minCoord = -ARENA_HALF + GOPNIK_COLLISION_RADIUS + 0.1;
+      const maxCoord = ARENA_HALF - GOPNIK_COLLISION_RADIUS - 0.1;
+      const gridSize = Math.floor((maxCoord - minCoord) / gridStep) + 1;
+      const totalNodes = gridSize * gridSize;
+      const toGridCoord = (value) => THREE.MathUtils.clamp(
+        Math.round((value - minCoord) / gridStep),
+        0,
+        gridSize - 1
+      );
+      const toWorldCoord = (value) => minCoord + value * gridStep;
+      const nodeId = (x, z) => z * gridSize + x;
+      const isClear = (gridX, gridZ) => {
+        const x = toWorldCoord(gridX);
+        const z = toWorldCoord(gridZ);
+        for (const box of obstaclesRef.current) {
+          if (
+            box.kind === "polyanaTable" &&
+            (!polyanaFeastGroupRef.current?.visible || polyanaSmashedRef.current)
+          ) {
+            continue;
+          }
+          const topY = box.y + box.h / 2;
+          const bottomY = box.y - box.h / 2;
+          if (topY <= 0.16 || bottomY >= 1.9) continue;
+          if (
+            Math.abs(x - box.x) < box.w / 2 + GOPNIK_COLLISION_RADIUS &&
+            Math.abs(z - box.z) < box.d / 2 + GOPNIK_COLLISION_RADIUS
+          ) {
+            return false;
+          }
+        }
+        return true;
+      };
+      const clearNodes = new Uint8Array(totalNodes);
+      for (let gridZ = 0; gridZ < gridSize; gridZ++) {
+        for (let gridX = 0; gridX < gridSize; gridX++) {
+          clearNodes[nodeId(gridX, gridZ)] = isClear(gridX, gridZ) ? 1 : 0;
+        }
+      }
+      let startGridX = toGridCoord(startX);
+      let startGridZ = toGridCoord(startZ);
+      if (!clearNodes[nodeId(startGridX, startGridZ)]) {
+        let nearestStartDistance = Infinity;
+        for (let gridZ = 0; gridZ < gridSize; gridZ++) {
+          for (let gridX = 0; gridX < gridSize; gridX++) {
+            if (!clearNodes[nodeId(gridX, gridZ)]) continue;
+            const distance = Math.hypot(
+              toWorldCoord(gridX) - startX,
+              toWorldCoord(gridZ) - startZ
+            );
+            if (distance < nearestStartDistance) {
+              nearestStartDistance = distance;
+              startGridX = gridX;
+              startGridZ = gridZ;
+            }
+          }
+        }
+      }
+      const startNode = nodeId(startGridX, startGridZ);
+      const parents = new Int32Array(totalNodes);
+      parents.fill(-2);
+      parents[startNode] = -1;
+      const queue = new Int32Array(totalNodes);
+      queue[0] = startNode;
+      let queueEnd = 1;
+      let goalNode = null;
+      const targetDistance = (gridX, gridZ) => Math.hypot(
+        toWorldCoord(gridX) - targetX,
+        toWorldCoord(gridZ) - targetZ
+      );
+      if (targetDistance(startGridX, startGridZ) <= goalRadius) {
+        goalNode = startNode;
+      }
+      const directions = [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+        [1, 1],
+        [1, -1],
+        [-1, 1],
+        [-1, -1]
+      ];
+      for (let queueIndex = 0; queueIndex < queueEnd && goalNode === null; queueIndex++) {
+        const currentNode = queue[queueIndex];
+        const currentX = currentNode % gridSize;
+        const currentZ = Math.floor(currentNode / gridSize);
+        for (const [stepX, stepZ] of directions) {
+          const nextX = currentX + stepX;
+          const nextZ = currentZ + stepZ;
+          if (
+            nextX < 0 ||
+            nextX >= gridSize ||
+            nextZ < 0 ||
+            nextZ >= gridSize
+          ) {
+            continue;
+          }
+          const nextNode = nodeId(nextX, nextZ);
+          if (parents[nextNode] !== -2 || !clearNodes[nextNode]) continue;
+          if (
+            stepX !== 0 &&
+            stepZ !== 0 &&
+            (!clearNodes[nodeId(currentX + stepX, currentZ)] ||
+              !clearNodes[nodeId(currentX, currentZ + stepZ)])
+          ) {
+            continue;
+          }
+          parents[nextNode] = currentNode;
+          queue[queueEnd] = nextNode;
+          queueEnd += 1;
+          if (targetDistance(nextX, nextZ) <= goalRadius) {
+            goalNode = nextNode;
+            break;
+          }
+        }
+      }
+      if (goalNode === null) return null;
+      const path = [];
+      for (let currentNode = goalNode; currentNode !== startNode; currentNode = parents[currentNode]) {
+        path.push({
+          x: toWorldCoord(currentNode % gridSize),
+          z: toWorldCoord(Math.floor(currentNode / gridSize))
+        });
+      }
+      path.reverse();
+      return path;
+    };
+    const moveGopnikToward = (g, targetX, targetZ, speed, stepDt) => {
+      const dx = targetX - g.x;
+      const dz = targetZ - g.z;
+      const distance = Math.hypot(dx, dz);
+      if (distance < 0.001) return 0;
+      const step = Math.min(distance, speed * stepDt);
+      const resolved = resolveHorizontalCollisions(
+        g.x + dx / distance * step,
+        g.z + dz / distance * step,
+        0,
+        GOPNIK_COLLISION_RADIUS,
+        1.9
+      );
+      const movedX = resolved.x - g.x;
+      const movedZ = resolved.z - g.z;
+      g.x = resolved.x;
+      g.z = resolved.z;
+      const movedDistance = Math.hypot(movedX, movedZ);
+      if (movedDistance > 0.001) {
+        g.heading = Math.atan2(movedX, movedZ);
+      }
+      return movedDistance;
+    };
+    const moveGopnikAlongPath = (g, speed, stepDt) => {
+      while (g.pathIndex < g.path.length) {
+        const waypoint = g.path[g.pathIndex];
+        if (Math.hypot(waypoint.x - g.x, waypoint.z - g.z) < 0.55) {
+          g.pathIndex += 1;
+          continue;
+        }
+        const moved = moveGopnikToward(g, waypoint.x, waypoint.z, speed, stepDt);
+        if (moved < 0.001) {
+          g.pathTarget = null;
+          g.path = [];
+          g.pathIndex = 0;
+        }
+        return moved;
+      }
+      return 0;
     };
     const getRampHeightAt = (px, pz, r, radius = PLAYER_RADIUS) => {
       const hw = r.w / 2 + radius * 0.65;
@@ -8085,6 +8513,23 @@ function ArenaGameWidget() {
               : 0.18;
           }
           for (const mom of strollerMomsRef.current) {
+            if (mom.fallTimer > 0) {
+              mom.fallTimer = Math.max(0, mom.fallTimer - dt);
+              mom.x += mom.knockVx * dt;
+              mom.z += mom.knockVz * dt;
+              mom.knockVx *= Math.exp(-2.4 * dt);
+              mom.knockVz *= Math.exp(-2.4 * dt);
+              const fallBlend = Math.min(1, (2.2 - mom.fallTimer) * 8) *
+                Math.min(1, mom.fallTimer / 0.55);
+              mom.group.rotation.z = mom.fallRoll * 1.15 * fallBlend;
+              if (mom.fallTimer === 0) {
+                mom.x = mom.homeX;
+                mom.z = mom.homeZ;
+                mom.group.rotation.z = 0;
+              }
+              mom.group.position.set(mom.x, 0.07, mom.z);
+              continue;
+            }
             const curPos = mom.axis === "x" ? mom.x : mom.z;
             let nextPos = curPos + mom.dir * mom.speed * dt;
             if (nextPos >= mom.maxPos) {
@@ -8105,6 +8550,47 @@ function ArenaGameWidget() {
             const stepSwing = Math.sin(elapsed * 5.2 + mom.phase) * 0.34;
             mom.leftLeg.rotation.x = stepSwing;
             mom.rightLeg.rotation.x = -stepSwing;
+          }
+          for (const walker of sidewalkPedestriansRef.current) {
+            if (walker.fallTimer > 0) {
+              walker.fallTimer = Math.max(0, walker.fallTimer - dt);
+              walker.x += walker.knockVx * dt;
+              walker.z += walker.knockVz * dt;
+              walker.knockVx *= Math.exp(-2.4 * dt);
+              walker.knockVz *= Math.exp(-2.4 * dt);
+              const fallBlend = Math.min(1, (2.2 - walker.fallTimer) * 8) *
+                Math.min(1, walker.fallTimer / 0.55);
+              walker.bodyPivot.rotation.z = walker.fallRoll * 1.15 * fallBlend;
+              if (walker.fallTimer === 0) {
+                walker.x = walker.homeX;
+                walker.z = walker.homeZ;
+                walker.bodyPivot.rotation.z = 0;
+              }
+              walker.group.position.set(walker.x, 0.07, walker.z);
+              continue;
+            }
+            const curPos = walker.axis === "x" ? walker.x : walker.z;
+            let nextPos = curPos + walker.dir * walker.speed * dt;
+            if (nextPos >= walker.maxPos) {
+              nextPos = walker.maxPos;
+              walker.dir = -1;
+            } else if (nextPos <= walker.minPos) {
+              nextPos = walker.minPos;
+              walker.dir = 1;
+            }
+            if (walker.axis === "x") {
+              walker.x = nextPos;
+              walker.group.rotation.y = walker.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+            } else {
+              walker.z = nextPos;
+              walker.group.rotation.y = walker.dir > 0 ? 0 : Math.PI;
+            }
+            walker.group.position.set(walker.x, 0.07, walker.z);
+            const stepSwing = Math.sin(elapsed * 5.2 + walker.phase) * 0.38;
+            walker.leftLeg.rotation.x = stepSwing;
+            walker.rightLeg.rotation.x = -stepSwing;
+            walker.leftArm.rotation.x = -stepSwing * 0.7;
+            walker.rightArm.rotation.x = stepSwing * 0.7;
           }
           pigeonSoundTimerRef.current = Math.max(
             0,
@@ -8392,13 +8878,49 @@ function ArenaGameWidget() {
             0,
             0.85,
             1.6,
-            false
+            false,
+            ridingMopedRef.current &&
+              gopniksRef.current.state === "feasting" &&
+              !polyanaSmashedRef.current &&
+              Math.abs(ms.speed) > 6.5
           );
           if (Math.abs(resolvedMoped.x - nextMx) > 2e-3 || Math.abs(resolvedMoped.z - nextMz) > 2e-3) {
             ms.speed *= 0.45;
           }
           ms.x = resolvedMoped.x;
           ms.z = resolvedMoped.z;
+          if (Math.abs(ms.speed) > 5.5) {
+            const travelSign = Math.sign(ms.speed);
+            const strollerMoms = strollerMomsRef.current;
+            const sidewalkPedestrians = sidewalkPedestriansRef.current;
+            const personCount = strollerMoms.length + sidewalkPedestrians.length;
+            for (let personIndex = 0; personIndex < personCount; personIndex++) {
+              const person = personIndex < strollerMoms.length
+                ? strollerMoms[personIndex]
+                : sidewalkPedestrians[personIndex - strollerMoms.length];
+              if (person.fallTimer > 0) continue;
+              let personX = person.x;
+              let personZ = person.z;
+              if (person.hasStroller) {
+                const personYaw = person.group.rotation.y;
+                personX += Math.sin(personYaw) * 0.92;
+                personZ += Math.cos(personYaw) * 0.92;
+              }
+              const distance = Math.hypot(ms.x - personX, ms.z - personZ);
+              if (distance > 1.15) continue;
+              const impactDirX = dirX * travelSign;
+              const impactDirZ = dirZ * travelSign;
+              const side = impactDirX * (personZ - ms.z) -
+                impactDirZ * (personX - ms.x);
+              person.fallTimer = 2.2;
+              person.knockVx = impactDirX * 3.2;
+              person.knockVz = impactDirZ * 3.2;
+              person.fallRoll = side >= 0 ? 1 : -1;
+              ms.speed *= 0.52;
+              setSubtitleText("Столкновение: прохожий упал, мопед замедлился.");
+              break;
+            }
+          }
           const targetWheelie = doingWheelie && Math.abs(ms.speed) > 2 ? -0.66 : 0;
           ms.wheeliePitch += (targetWheelie - ms.wheeliePitch) * Math.min(1, dt * 8.5);
           if (Math.abs(ms.wheeliePitch) > 0.35 && Math.abs(ms.speed) > 6) {
@@ -8751,11 +9273,7 @@ function ArenaGameWidget() {
             if (distWp < 1.2) {
               g.waypointIdx = (g.waypointIdx + 1) % patrolWaypoints.length;
             } else {
-              const dirX = dxWp / distWp;
-              const dirZ = dzWp / distWp;
-              g.x += dirX * GOPNIK_PATROL_SPEED * dt;
-              g.z += dirZ * GOPNIK_PATROL_SPEED * dt;
-              g.heading = Math.atan2(dirX, dirZ);
+              moveGopnikToward(g, wp.x, wp.z, GOPNIK_PATROL_SPEED, dt);
             }
             if (!playerPorch && distToGopniks <= GOPNIK_ALERT_RADIUS) {
               g.state = "chasing";
@@ -8763,9 +9281,9 @@ function ArenaGameWidget() {
               g.shoutTimer = 3.2;
               g.stepTimer = 0.05;
               setGopnikState("chasing");
-              const shout = "Айда! Эй, чушпан, стоять!";
+              const shout = "Айда, чушпаны стоять!";
               setSubtitleText(`Ровные пацаны: «${shout}»`);
-              speakNextbotPhrase(shout);
+              playGopnikVoice("alert");
             }
           } else if (g.state === "chasing") {
             if (g.speechTimer > 0) {
@@ -8783,14 +9301,15 @@ function ArenaGameWidget() {
             if (g.shoutTimer <= 0) {
               g.shoutTimer = 3.6;
               const chaseShouts = [
-                "Держи его, пацаны!",
-                "Куда побежал, чушпан?!",
-                "Не уйдёшь, айда за ним!"
+                { text: "Держи его, пацаны!", voice: "chaseCall" },
+                { text: "Куда побежал, чушпан?!", voice: "chaseQuestion" },
+                { text: "Не уйдёшь, айда за ним!", voice: "chaseAgain" },
+                { text: "Айда, чушпан!", voice: "shortChase" }
               ];
-              const line = chaseShouts[Math.floor(Math.random() * chaseShouts.length)];
-              setSubtitleText(`Ровные пацаны: «${line}»`);
+              const shout = chaseShouts[Math.floor(Math.random() * chaseShouts.length)];
+              setSubtitleText(`Ровные пацаны: «${shout.text}»`);
               g.speechTimer = 2.8;
-              speakNextbotPhrase(line);
+              playGopnikVoice(shout.voice);
             }
             if (playerPorch) {
               if (!playerPorch.isClosed) {
@@ -8818,7 +9337,7 @@ function ArenaGameWidget() {
                   nextGx,
                   nextGz,
                   0,
-                  0.85,
+                  GOPNIK_COLLISION_RADIUS,
                   1.9,
                   false
                 );
@@ -8868,49 +9387,74 @@ function ArenaGameWidget() {
               }
             }
           } else if (g.state === "going_to_garages") {
-            const routeWaypoints = [
-              { x: -38.5, z: 24.5 },
-              { x: -51.4, z: 24.5 },
-              { x: POLYANA_CENTER_X, z: POLYANA_CENTER_Z }
-            ];
-            const targetWp = routeWaypoints[Math.min(g.waypointIdx, routeWaypoints.length - 1)];
-            const dxW = targetWp.x - g.x;
-            const dzW = targetWp.z - g.z;
-            const distW = Math.hypot(dxW, dzW);
-            if (distW < 0.9) {
-              if (g.waypointIdx < routeWaypoints.length - 1) {
-                g.waypointIdx += 1;
-              } else {
-                g.state = "feasting";
-                setGopnikState("feasting");
-                if (polyanaFeastGroupRef.current) {
-                  polyanaFeastGroupRef.current.visible = true;
-                }
-                setSubtitleText(
-                  "Ровные пацаны накрыли поляну за гаражами: пьют REVO, газяву и едят хрумку!"
-                );
+            const tableApproach = { x: -51.4, z: 24.5 };
+            if (g.pathTarget !== "garage-table") {
+              g.path = findGopnikPath(
+                g.x,
+                g.z,
+                tableApproach.x,
+                tableApproach.z,
+                1.5
+              );
+              g.pathIndex = 0;
+              g.pathTarget = "garage-table";
+              if (!g.path) {
+                console.error("Could not find a collision-free route to the gopnik table.");
+                g.path = [];
               }
+            }
+            const distToTable = Math.hypot(
+              tableApproach.x - g.x,
+              tableApproach.z - g.z
+            );
+            if (distToTable <= 1.5) {
+              g.state = "feasting";
+              setGopnikState("feasting");
+              if (polyanaFeastGroupRef.current) {
+                polyanaFeastGroupRef.current.visible = true;
+              }
+              setSubtitleText(
+                "Ровные пацаны накрыли поляну за гаражами: пьют REVO, газяву и едят хрумку!"
+              );
+            } else if (g.pathIndex < g.path.length) {
+              moveGopnikAlongPath(g, 3.8, dt);
             } else {
-              const dirX = dxW / distW;
-              const dirZ = dzW / distW;
-              g.x += dirX * 3.8 * dt;
-              g.z += dirZ * 3.8 * dt;
-              g.heading = Math.atan2(dirX, dirZ);
+              moveGopnikToward(g, tableApproach.x, tableApproach.z, 3.8, dt);
             }
           }
           if (g.state === "allies_hunting") {
-            const followTargetX = p.x - Math.sin(p.yaw) * 2.4;
-            const followTargetZ = p.z - Math.cos(p.yaw) * 2.4;
-            const dxF = followTargetX - g.x;
-            const dzF = followTargetZ - g.z;
-            const distF = Math.hypot(dxF, dzF);
-            if (distF > 1.8) {
-              const stepSpeed = Math.min(11.5, Math.max(4.5, distF * 2.1));
-              const dirX = dxF / distF;
-              const dirZ = dzF / distF;
-              g.x += dirX * stepSpeed * dt;
-              g.z += dirZ * stepSpeed * dt;
-              g.heading = Math.atan2(dirX, dirZ);
+            const targetNeforIndex = neforsRef.current.findIndex((nfChar) => !nfChar.scared);
+            const targetNefor = targetNeforIndex >= 0
+              ? neforsRef.current[targetNeforIndex]
+              : null;
+            if (targetNefor) {
+              const targetKey = `nefor-${targetNeforIndex}`;
+              if (g.pathTarget !== targetKey) {
+                g.path = findGopnikPath(
+                  g.x,
+                  g.z,
+                  targetNefor.x,
+                  targetNefor.z,
+                  4.5
+                );
+                g.pathIndex = 0;
+                g.pathTarget = targetKey;
+                if (!g.path) {
+                  console.error(`Could not find a collision-free route to nefor ${targetNeforIndex + 1}.`);
+                  g.path = [];
+                }
+              }
+              const distToTargetNefor = Math.hypot(
+                targetNefor.x - g.x,
+                targetNefor.z - g.z
+              );
+              if (distToTargetNefor > 4.5) {
+                if (g.pathIndex < g.path.length) {
+                  moveGopnikAlongPath(g, 4.8, dt);
+                } else {
+                  moveGopnikToward(g, targetNefor.x, targetNefor.z, 4.8, dt);
+                }
+              }
             }
             for (const nfChar of neforsRef.current) {
               if (!nfChar.scared) {
@@ -8922,7 +9466,7 @@ function ArenaGameWidget() {
                   g.x - nfChar.x,
                   g.z - nfChar.z
                 );
-                if (dPlayerNefor < 7.2 || dGangNefor < 7.2) {
+                if (dPlayerNefor < 7.2 && dGangNefor < 7.2) {
                   nfChar.scared = true;
                   nfChar.scaredTimer = 5;
                   const awayX = nfChar.x - g.x;
@@ -8936,27 +9480,38 @@ function ArenaGameWidget() {
                   playerRef.current.score += 500;
                   setScore(playerRef.current.score);
                   playJumpTone(8);
-                  const scareLine = neforsScaredCountRef.current >= neforsRef.current.length ? "Красава, братан! Всех длинноволосых нефоров по дворам расшугали!" : "Эй, волосатый, чё за причёска?! А ну бегом отсюда!";
+                  const missionComplete = neforsScaredCountRef.current >= neforsRef.current.length;
+                  const scareLine = missionComplete
+                    ? "Красава, братан! Всех длинноволосых нефоров по домам расшугали!"
+                    : "Эй, волосатый, что за причёска?! А ну, бегом отсюда!";
                   setSubtitleText(`Ровные пацаны: «${scareLine}»`);
-                  speakNextbotPhrase(scareLine);
+                  playGopnikVoice(missionComplete ? "missionComplete" : "scare");
                   if (neforsScaredCountRef.current >= neforsRef.current.length && !roundDoneRef.current) {
                     roundDoneRef.current = true;
                     setRoundDone(true);
                     dragLookRef.current.active = false;
                   }
+                  break;
                 }
               }
             }
-            const allyStride = distF > 1.8 ? 11 : 3.2;
+            const isMovingToNefor = Boolean(targetNefor &&
+              Math.hypot(targetNefor.x - g.x, targetNefor.z - g.z) > 4.5
+            );
+            const allyStride = isMovingToNefor ? 11 : 3.2;
             g.members.forEach((m) => {
               const cosH = Math.cos(g.heading);
               const sinH = Math.sin(g.heading);
               const rx = m.offsetX * cosH + m.offsetZ * sinH;
               const rz = -m.offsetX * sinH + m.offsetZ * cosH;
-              const bounce = distF > 1.8 ? Math.abs(Math.sin(elapsed * allyStride + m.phase)) * 0.08 : 0;
+              const bounce = isMovingToNefor
+                ? Math.abs(Math.sin(elapsed * allyStride + m.phase)) * 0.08
+                : 0;
               m.mesh.position.set(g.x + rx, bounce, g.z + rz);
               m.mesh.rotation.y = g.heading;
-              const swing = distF > 1.8 ? Math.sin(elapsed * allyStride + m.phase) * 0.55 : 0;
+              const swing = isMovingToNefor
+                ? Math.sin(elapsed * allyStride + m.phase) * 0.55
+                : 0;
               m.leftLeg.rotation.x = swing;
               m.rightLeg.rotation.x = -swing;
               m.leftArm.rotation.x = -swing * 0.8;
@@ -9204,6 +9759,7 @@ function ArenaGameWidget() {
     playPigeonCooTone,
     playRespectSound,
     playTableCrashTone,
+    playGopnikVoice,
     speakNextbotPhrase,
     speakPlaygroundCry
   ]);
@@ -9321,21 +9877,17 @@ function ArenaGameWidget() {
     }
     const hasTreat = gazyavaCountRef.current > 0 || kirikiCountRef.current > 0 || khrumkaBoughtRef.current;
     if (!hasTreat) return;
-    let treatLabel = "хрумка";
     if (gazyavaCountRef.current > 0 && kirikiCountRef.current > 0) {
       gazyavaCountRef.current -= 1;
       kirikiCountRef.current -= 1;
       setGazyavaCount(gazyavaCountRef.current);
       setKirikiCount(kirikiCountRef.current);
-      treatLabel = "газява и кирики";
     } else if (gazyavaCountRef.current > 0) {
       gazyavaCountRef.current -= 1;
       setGazyavaCount(gazyavaCountRef.current);
-      treatLabel = "газява";
     } else if (kirikiCountRef.current > 0) {
       kirikiCountRef.current -= 1;
       setKirikiCount(kirikiCountRef.current);
-      treatLabel = "кирики";
     } else {
       khrumkaBoughtRef.current = false;
       setKhrumkaBought(false);
@@ -9344,15 +9896,18 @@ function ArenaGameWidget() {
     setInventoryOpen(false);
     gopniksRef.current.state = "allies_hunting";
     gopniksRef.current.waypointIdx = 0;
+    gopniksRef.current.path = [];
+    gopniksRef.current.pathIndex = 0;
+    gopniksRef.current.pathTarget = null;
     gopniksRef.current.shoutTimer = 0.2;
     setGopnikState("allies_hunting");
     playerRef.current.score += 1200;
     setScore(playerRef.current.score);
     playPickupTone(16);
-    const friendShout = `Опа, ${treatLabel} от души, братан! Теперь ты свой. Погнали во двор шугать нефоров!`;
+    const friendShout = "Опа, от души, братан! Теперь ты свой. Погнали во дворы шугать нефоров и газяву пить!";
     setSubtitleText(`Ровные пацаны: «${friendShout}»`);
-    speakNextbotPhrase(friendShout);
-  }, [playPickupTone, speakNextbotPhrase]);
+    playGopnikVoice("friend");
+  }, [playPickupTone, playGopnikVoice]);
   const handleOpenMenu = () => {
     dragLookRef.current.active = false;
     mouseLookEnabledRef.current = false;
