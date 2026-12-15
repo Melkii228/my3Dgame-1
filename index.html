@@ -2719,6 +2719,8 @@ function ArenaGameWidget() {
   const playgroundVoiceTimerRef = useRef(8);
   const pigeonsRef = useRef([]);
   const pigeonSoundTimerRef = useRef(0);
+  const pigeonFeedMarkersRef = useRef([]);
+  const pigeonFeedBagRef = useRef(null);
   const thrownButtsRef = useRef([]);
   const buttEquippedRef = useRef(false);
   const neforsRef = useRef([]);
@@ -2754,15 +2756,33 @@ function ArenaGameWidget() {
     grandmaDialogOpenRef.current = false;
     setGrandmaDialogOpen(false);
   };
-  const startGrandmaPigeonQuest = () => {
+  const activatePigeonFeedQuest = () => {
     pigeonQuestActiveRef.current = true;
     pigeonQuestRewardedRef.current = false;
     pigeonFeedCountRef.current = 0;
     pigeonFeedZonesRef.current.forEach((zone) => { zone.fed = false; });
+    for (const bird of pigeonsRef.current) {
+      bird.state = "ground";
+      bird.x = bird.homeX;
+      bird.y = 0.04;
+      bird.z = bird.homeZ;
+      bird.vx = 0;
+      bird.vy = 0;
+      bird.vz = 0;
+      bird.group.position.set(bird.x, bird.y, bird.z);
+      bird.group.rotation.set(0, bird.yaw, 0);
+      bird.leftWing.rotation.z = 0;
+      bird.rightWing.rotation.z = 0;
+    }
+    pigeonFeedMarkersRef.current.forEach((marker) => { marker.visible = true; });
+    if (pigeonFeedBagRef.current) pigeonFeedBagRef.current.visible = true;
     setPigeonFeedCount(0);
     setPigeonQuestActive(true);
+  };
+  const startGrandmaPigeonQuest = () => {
+    activatePigeonFeedQuest();
     closeGrandmaDialog();
-    setSubtitleText("Квест: покормите голубей в трёх местах ПГТ кормом бабушки.");
+    setSubtitleText("Корм в руках! Подойдите к жёлтому кругу и нажмите [E], чтобы покормить голубей.");
   };
   const startGrandmaBoss = () => {
     closeGrandmaDialog();
@@ -3914,6 +3934,8 @@ function ArenaGameWidget() {
     nearPigeonZoneRef.current = -1;
     setNearPigeonZone(-1);
     pigeonFeedZonesRef.current.forEach((zone) => { zone.fed = false; });
+    pigeonFeedMarkersRef.current.forEach((marker) => { marker.visible = false; });
+    if (pigeonFeedBagRef.current) pigeonFeedBagRef.current.visible = false;
     grandmaBossRef.current = {
       active: false,
       stage: 1,
@@ -4076,6 +4098,63 @@ function ArenaGameWidget() {
     const height = canvas.clientHeight || Math.round(width * 0.5625);
     const camera = new THREE.PerspectiveCamera(68, width / height, 0.1, 220);
     cameraRef.current = camera;
+    const feedBagGroup = new THREE.Group();
+    const feedBagMaterial = new THREE.MeshBasicMaterial({
+      color: 0xc3a36a,
+      depthTest: false
+    });
+    const feedBagBody = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.105, 0.15, 0.24, 8),
+      feedBagMaterial
+    );
+    feedBagBody.position.y = 0.02;
+    feedBagBody.rotation.z = -0.12;
+    feedBagBody.renderOrder = 999;
+    feedBagGroup.add(feedBagBody);
+    const feedBagTie = new THREE.Mesh(
+      new THREE.SphereGeometry(0.04, 8, 6),
+      feedBagMaterial
+    );
+    feedBagTie.position.y = 0.16;
+    feedBagTie.renderOrder = 999;
+    feedBagGroup.add(feedBagTie);
+    const feedGrainMaterial = new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      depthTest: false
+    });
+    for (let grainIndex = 0; grainIndex < 5; grainIndex++) {
+      const grain = new THREE.Mesh(
+        new THREE.SphereGeometry(0.014, 6, 5),
+        feedGrainMaterial
+      );
+      grain.position.set(
+        (grainIndex % 2 === 0 ? -1 : 1) * (0.025 + grainIndex % 3 * 0.018),
+        -0.05 + grainIndex * 0.025,
+        0.105
+      );
+      grain.renderOrder = 999;
+      feedBagGroup.add(grain);
+    }
+    const feedSleeve = new THREE.Mesh(
+      new THREE.BoxGeometry(0.19, 0.14, 0.2),
+      new THREE.MeshBasicMaterial({ color: 0x2563eb, depthTest: false })
+    );
+    feedSleeve.position.set(-0.2, -0.12, -0.01);
+    feedSleeve.renderOrder = 999;
+    feedBagGroup.add(feedSleeve);
+    const feedHand = new THREE.Mesh(
+      new THREE.SphereGeometry(0.075, 8, 7),
+      new THREE.MeshBasicMaterial({ color: 0xd6a77a, depthTest: false })
+    );
+    feedHand.position.set(-0.09, -0.04, 0.07);
+    feedHand.scale.set(1.1, 0.8, 0.8);
+    feedHand.renderOrder = 999;
+    feedBagGroup.add(feedHand);
+    feedBagGroup.position.set(0.42, -0.36, -0.82);
+    feedBagGroup.rotation.set(-0.18, 0.16, -0.14);
+    feedBagGroup.visible = false;
+    camera.add(feedBagGroup);
+    pigeonFeedBagRef.current = feedBagGroup;
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     rendererRef.current = renderer;
     renderer.setSize(width, height, false);
@@ -6898,6 +6977,25 @@ function ArenaGameWidget() {
       }
     });
     pigeonsRef.current = builtPigeons;
+    const pigeonMarkerMaterial = new THREE.MeshBasicMaterial({
+      color: 0xffd600,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false
+    });
+    pigeonFeedMarkersRef.current = pigeonFeedZonesRef.current.map((zone) => {
+      const marker = new THREE.Mesh(
+        new THREE.RingGeometry(1.84, 2, 48),
+        pigeonMarkerMaterial
+      );
+      marker.rotation.x = -Math.PI / 2;
+      marker.position.set(zone.x, 0.16, zone.z);
+      marker.visible = false;
+      marker.renderOrder = 2;
+      pgtGroup.add(marker);
+      return marker;
+    });
     neforsRef.current = [
       buildNeforCharacter(pgtGroup, 1120295, 1973067, 21.5, -14.5, 0.2),
       buildNeforCharacter(pgtGroup, 8138002, 3223169, 23.2, -13.8, 1.5),
@@ -7443,14 +7541,9 @@ function ArenaGameWidget() {
       setGrandmaDialogOpen(false);
     };
     const startGrandmaPigeonQuest = () => {
-      pigeonQuestActiveRef.current = true;
-      pigeonQuestRewardedRef.current = false;
-      pigeonFeedCountRef.current = 0;
-      pigeonFeedZonesRef.current.forEach((zone) => { zone.fed = false; });
-      setPigeonFeedCount(0);
-      setPigeonQuestActive(true);
+      activatePigeonFeedQuest();
       closeGrandmaDialog();
-      setSubtitleText("Квест: покормите голубей в трёх местах ПГТ кормом бабушки.");
+      setSubtitleText("Корм в руках! Подойдите к жёлтому кругу и нажмите [E], чтобы покормить голубей.");
     };
     const startGrandmaBoss = () => {
       closeGrandmaDialog();
@@ -7474,11 +7567,18 @@ function ArenaGameWidget() {
       }
       if (roundDoneRef.current || caughtRef.current) return;
         if (nearPigeonZoneRef.current >= 0 && pigeonQuestActiveRef.current) {
-          const zone = pigeonFeedZonesRef.current[nearPigeonZoneRef.current];
+          const zoneIndex = nearPigeonZoneRef.current;
+          const zone = pigeonFeedZonesRef.current[zoneIndex];
           if (!zone.fed) {
             zone.fed = true;
+            if (pigeonFeedMarkersRef.current[zoneIndex]) {
+              pigeonFeedMarkersRef.current[zoneIndex].visible = false;
+            }
             pigeonFeedCountRef.current += 1;
             setPigeonFeedCount(pigeonFeedCountRef.current);
+            if (pigeonFeedCountRef.current >= 3 && pigeonFeedBagRef.current) {
+              pigeonFeedBagRef.current.visible = false;
+            }
             setSubtitleText(
               pigeonFeedCountRef.current >= 3
                 ? "Голуби накормлены во всех трёх местах! Вернитесь к бабушке Артема."
@@ -7499,6 +7599,8 @@ function ArenaGameWidget() {
             pigeonQuestRewardedRef.current = true;
             pigeonQuestActiveRef.current = false;
             setPigeonQuestActive(false);
+            pigeonFeedMarkersRef.current.forEach((marker) => { marker.visible = false; });
+            if (pigeonFeedBagRef.current) pigeonFeedBagRef.current.visible = false;
             hryvniaCountRef.current += 100;
             setHryvniaCount(hryvniaCountRef.current);
             playerRef.current.score += 1500;
@@ -8601,7 +8703,7 @@ function ArenaGameWidget() {
           for (const bird of pigeonsRef.current) {
             const distToThreat = Math.hypot(p.x - bird.x, p.z - bird.z);
             if (bird.state === "ground") {
-              if (distToThreat < scareRadius) {
+              if (!pigeonQuestActiveRef.current && distToThreat < scareRadius) {
                 bird.state = "flying";
                 bird.flightTimer = 2.6 + Math.random() * 1.4;
                 const awayX = bird.x - p.x;
@@ -9962,6 +10064,13 @@ function ArenaGameWidget() {
                 jsx("div", { className: "text-xs font-bold text-destructive", children: `Бабушка Артема · Фаза ${grandmaBossStage}` }),
                 jsx("div", { className: "mt-1 h-2 rounded-full bg-muted overflow-hidden", children: jsx("div", { className: "h-full bg-destructive", style: { width: `${Math.max(0, grandmaBossHp) / 12 * 100}%` } }) }),
                 jsx("div", { className: "mt-1 text-[11px] text-muted-foreground", children: `HP: ${grandmaBossHp}/12 · Окурки бесконечны` })
+              ]
+            }),
+            pigeonQuestActive && /* @__PURE__ */ jsxs("div", {
+              className: "pointer-events-none absolute right-3 top-14 z-20 flex items-center gap-2 rounded-lg border border-yellow-400/80 bg-card/95 px-3 py-2 text-xs font-semibold text-foreground shadow-lg",
+              children: [
+                jsx("span", { className: "material-icons !text-base text-yellow-400", children: "grass" }),
+                `Корм для голубей · ${Math.min(pigeonFeedCount, 3)}/3`
               ]
             }),
             grandmaDialogOpen && /* @__PURE__ */ jsx("div", {
